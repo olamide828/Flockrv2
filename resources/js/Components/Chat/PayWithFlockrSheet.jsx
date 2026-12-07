@@ -111,7 +111,7 @@ export default function PayWithFlockrSheet({ seller, onClose }) {
       </div>
     </div>
 
-    {/* Stock indicator — orange when low, red when out */}
+
     <p style={{
       margin: '0 0 20px',
       fontSize: 12,

@@ -4,11 +4,12 @@ import AppLayout from '@/Layouts/AppLayout'
 import axios from 'axios'
 import { RiVerifiedBadgeFill, RiSearchLine, RiCloseLine, RiLoader4Line } from 'react-icons/ri'
 import VerifiedBadge from '@/Components/VerifiedBadge'
+import { useFollowing, toggleFollow, setFollow } from '@/lib/followStore'
 
 export default function FollowList({ profileUser, followers = [], following = [], activeTab: initTab = 'followers', followersCapped = false, followingCapped = false }) {
   const { auth } = usePage().props
   const [tab, setTab] = useState(initTab)
-  const [followStates, setFollowStates] = useState({})
+  useEffect(() => { [...followers, ...following].forEach(u => { if (u.is_followed_by_me != null) setFollow(u.id, u.is_followed_by_me) }) }, [])
 
   const [query, setQuery]           = useState('')
   const [searchResults, setSearchResults] = useState(null) // null = not searching
@@ -42,16 +43,6 @@ export default function FollowList({ profileUser, followers = [], following = []
     setTab(key)
     setQuery('')
     setSearchResults(null)
-  }
-
-  const handleFollow = async (userId) => {
-    if (!auth?.user) { router.visit('/login'); return }
-    setFollowStates(prev => ({ ...prev, [userId]: !prev[userId] }))
-    try {
-      await axios.post(`/api/users/${userId}/follow`)
-    } catch {
-      setFollowStates(prev => ({ ...prev, [userId]: !prev[userId] }))
-    }
   }
 
   return (
@@ -159,62 +150,61 @@ export default function FollowList({ profileUser, followers = [], following = []
             </div>
           )}
 
-          {!searching && list.map(user => {
-            const isMe = auth?.user?.id === user.id
-            const isFollowing = followStates[user.id] ?? user.is_followed_by_me
-            return (
-              <div key={user.id} style={{
-                display: 'flex', alignItems: 'center', gap: 12,
-                padding: '12px 16px',
-                borderBottom: '1px solid rgba(255,255,255,0.04)',
-              }}>
-                {/* Avatar */}
-                <Link href={`/@${user.username}`} style={{ flexShrink: 0, textDecoration: 'none' }}>
-                  <div style={{ width: 48, height: 48, borderRadius: '50%', overflow: 'hidden', background: 'linear-gradient(135deg, #ff5c00, #ff8c00)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {user.avatar_url
-                      ? <img src={user.avatar_url} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      : <span style={{ color: '#fff', fontWeight: 700, fontSize: 18 }}>{user.name?.[0]?.toUpperCase()}</span>
-                    }
-                  </div>
-                </Link>
-
-                {/* Info */}
-                <Link href={`/@${user.username}`} style={{ flex: 1, minWidth: 0, textDecoration: 'none' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <p style={{ color: '#fff', fontWeight: 700, fontSize: 14, margin: 0 }}>{user.name}</p>
-                    <VerifiedBadge type={user.verification_type} size={15} />
-                  </div>
-                  <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12, margin: '2px 0 0' }}>@{user.username}</p>
-                  {user.bio && (
-                    <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12, margin: '4px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {user.bio}
-                    </p>
-                  )}
-                </Link>
-
-                {/* Follow button — hide for own account */}
-                {!isMe && auth?.user && (
-                  <button
-                    onClick={() => handleFollow(user.id)}
-                    style={{
-                      padding: '8px 18px', borderRadius: 999, flexShrink: 0,
-                      background: isFollowing ? 'transparent' : '#ff5c00',
-                      border: `1px solid ${isFollowing ? 'rgba(255,255,255,0.2)' : '#ff5c00'}`,
-                      color: isFollowing ? 'rgba(255,255,255,0.6)' : '#fff',
-                      fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
-                  >
-                    {isFollowing ? 'Following' : 'Follow'}
-                  </button>
-                )}
-              </div>
-            )
-          })}
+          {!searching && list.map(user => <FollowRow key={user.id} user={user} authUser={auth?.user} />)}
         </div>
       </div>
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </>
+  )
+}
+
+
+function FollowRow({ user, authUser }) {
+  const isMe = authUser?.id === user.id
+  const isFollowing = useFollowing(user.id, user.is_followed_by_me)
+  const [busy, setBusy] = useState(false)
+
+  const handleFollow = async () => {
+    if (!authUser) { router.visit('/login'); return }
+    if (busy) return
+    setBusy(true)
+    try { await toggleFollow(user.id, isFollowing) } catch {}
+    setBusy(false)
+  }
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+      <Link href={`/@${user.username}`} style={{ flexShrink: 0, textDecoration: 'none' }}>
+        <div style={{ width: 48, height: 48, borderRadius: '50%', overflow: 'hidden', background: 'linear-gradient(135deg, #ff5c00, #ff8c00)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          {user.avatar_url
+            ? <img src={user.avatar_url} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            : <span style={{ color: '#fff', fontWeight: 700, fontSize: 18 }}>{user.name?.[0]?.toUpperCase()}</span>}
+        </div>
+      </Link>
+
+      <Link href={`/@${user.username}`} style={{ flex: 1, minWidth: 0, textDecoration: 'none' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <p style={{ color: '#fff', fontWeight: 700, fontSize: 14, margin: 0 }}>{user.name}</p>
+          <VerifiedBadge type={user.verification_type} size={15} />
+        </div>
+        <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12, margin: '2px 0 0' }}>@{user.username}</p>
+        {user.bio && (
+          <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12, margin: '4px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.bio}</p>
+        )}
+      </Link>
+
+      {!isMe && authUser && (
+        <button onClick={handleFollow} style={{
+          padding: '8px 18px', borderRadius: 999, flexShrink: 0,
+          background: isFollowing ? 'transparent' : '#ff5c00',
+          border: `1px solid ${isFollowing ? 'rgba(255,255,255,0.2)' : '#ff5c00'}`,
+          color: isFollowing ? 'rgba(255,255,255,0.6)' : '#fff',
+          fontSize: 13, fontWeight: 600, cursor: 'pointer', transition: 'all 0.2s', opacity: busy ? 0.7 : 1,
+        }}>
+          {isFollowing ? 'Following' : 'Follow'}
+        </button>
+      )}
+    </div>
   )
 }
 

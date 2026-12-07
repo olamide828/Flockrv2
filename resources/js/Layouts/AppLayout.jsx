@@ -7,7 +7,9 @@ import ConfirmModal from '@/Components/Community/ConfirmModal';
 import CreateSheet from '@/Components/CreateSheet';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import NewBadgeModal from '@/Components/NewBadgeModal';
-import MessageToast from '@/Components/MessageToast'
+import GlobalMessageToast from '@/Components/GlobalMessageToast'
+import RingFrame from '@/Components/Story/RingFrame'
+import StoryHost from '@/Components/Story/StoryHost'
 import EventAnnounceModal from '@/Components/EventAnnounceModal'
 import RestockModal from '@/Components/RestockModal'
 import HuntProgress from '@/Components/Events/HuntProgress'
@@ -61,24 +63,7 @@ export default function AppLayout({ children }) {
 
  
 
-useEffect(() => {
-    const goOffline = () => {
-        wasOfflineRef.current = true;
-        showToast('No internet connection', 'error', 0); 
-    };
-    const goOnline = () => {
-        if (!wasOfflineRef.current) return;
-        wasOfflineRef.current = false;
-        showToast('Back online', 'success', 2500);
-    };
-    if (typeof navigator !== 'undefined' && !navigator.onLine) goOffline();
-    window.addEventListener('offline', goOffline);
-    window.addEventListener('online', goOnline);
-    return () => {
-        window.removeEventListener('offline', goOffline);
-        window.removeEventListener('online', goOnline);
-    };
-}, []);
+
 
     // ── Unread message count ────────────────────────────────────────────────
     const [unreadMessages, setUnreadMessages] = useState(auth?.user?.unread_messages ?? 0);
@@ -88,6 +73,25 @@ useEffect(() => {
         window.addEventListener('flockr:unread', handler);
         return () => window.removeEventListener('flockr:unread', handler);
     }, []);
+
+    // ── Unread notifications (added to the Inbox badge) ─────────────────────
+    const [notifCount, setNotifCount] = useState(0);
+    const refreshNotifCount = useCallback(() => {
+        if (!auth?.user) { setNotifCount(0); return; }
+        axios.get('/api/notifications', { params: { limit: 1 } })
+            .then(({ data }) => setNotifCount(Math.max(0, Number(data?.unread_count) || 0))).catch(() => {});
+    }, [auth?.user?.id]);
+    useEffect(() => {
+        refreshNotifCount();
+        const iv = setInterval(refreshNotifCount, 60000);
+        const onCount = (e) => setNotifCount(Math.max(0, Number(e.detail) || 0));
+        const onRead = () => setNotifCount(0);
+        window.addEventListener('flockr:notif-count', onCount);
+        window.addEventListener('flockr:notif-read', onRead);
+        const stop = router.on('success', () => refreshNotifCount());
+        return () => { clearInterval(iv); window.removeEventListener('flockr:notif-count', onCount); window.removeEventListener('flockr:notif-read', onRead); stop(); };
+    }, [refreshNotifCount]);
+    const inboxBadge = (Number(unreadMessages) || 0) + notifCount;
 
     useEffect(() => {
         if (typeof auth?.user?.unread_messages === 'number') {
@@ -149,24 +153,6 @@ const playMessageChime = () => {
     } catch {}
 }
 
-
-useEffect(() => {
-    if (!window.Echo || !auth?.user) return
-
-    const channel = window.Echo.private(`App.Models.User.${auth.user.id}`)
-
-    channel.listen('.NewMessageToast', (e) => {
-        if (window.__flockrActiveConversationId === e.conversation_id) return
-
-        clearTimeout(toastTimeoutRef.current)
-        setActiveToast(e) // replaces whatever was showing — never stacks
-        playMessageChime()
-
-        toastTimeoutRef.current = setTimeout(() => setActiveToast(null), 7000)
-    })
-
-    return () => channel.stopListening('.NewMessageToast')
-}, [auth?.user?.id])
 
 const dismissToast = () => {
     clearTimeout(toastTimeoutRef.current)
@@ -294,7 +280,7 @@ const replyToToast = (toast) => {
             >
                 <div style={{ position: 'relative' }}>
                     <Icon size={22} />
-                    {isInbox && unreadMessages > 0 && (
+                    {isInbox && inboxBadge > 0 && (
                         <span
                             style={{
                                 position: 'absolute',
@@ -316,7 +302,7 @@ const replyToToast = (toast) => {
                                 animation: 'badgePop 0.3s ease',
                             }}
                         >
-                            {unreadMessages > 99 ? '99+' : unreadMessages}
+                            {inboxBadge > 99 ? '99+' : inboxBadge}
                         </span>
                     )}
                 </div>
@@ -447,7 +433,7 @@ const replyToToast = (toast) => {
                             >
                                 <div style={{ position: 'relative', display: 'flex', flexShrink: 0 }}>
                                     <Icon size={20} />
-                                    {isInbox && unreadMessages > 0 && (
+                                    {isInbox && inboxBadge > 0 && (
                                         <span
                                             style={{
                                                 position: 'absolute',
@@ -468,7 +454,7 @@ const replyToToast = (toast) => {
                                                 lineHeight: 1,
                                             }}
                                         >
-                                            {unreadMessages > 99 ? '99+' : unreadMessages}
+                                            {inboxBadge > 99 ? '99+' : inboxBadge}
                                         </span>
                                     )}
                                 </div>
@@ -616,7 +602,7 @@ const replyToToast = (toast) => {
                                 textAlign: 'left',
                             }}
                         >
-                            <AvatarImage user={auth.user} size={36} />
+                            <AvatarImage user={auth.user} size={36} noRing />
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <p
                                     style={{
@@ -762,7 +748,7 @@ const replyToToast = (toast) => {
                                     onClick={() => setShowUserMenu(true)}
                                     style={{ background: 'none', border: 'none', cursor: 'pointer', display: 'flex', position: 'relative', padding: 2 }}
                                 >
-                                    <AvatarImage user={auth.user} size={30} />
+                                    <AvatarImage user={auth.user} size={30} noRing />
                                     <span className="avatar-chevron-badge">
                                         <RiArrowDownSLine size={11} color="#fff" />
                                     </span>
@@ -856,13 +842,7 @@ const replyToToast = (toast) => {
     <NewBadgeModal badge={badgeQueue[0]} onClose={() => setBadgeQueue(q => q.slice(1))} />
 )}
 
-<div style={{ position: 'fixed', top: 'calc(12px + env(safe-area-inset-top, 0px))', right: 12, zIndex: 9999, display: 'flex', flexDirection: 'column', gap: 10, pointerEvents: 'none' }}>
-    {activeToast && (
-    <div style={{ position: 'fixed', top: 'calc(12px + env(safe-area-inset-top, 0px))', right: 12, zIndex: 9999, pointerEvents: 'none' }}>
-        <MessageToast toast={activeToast} onOpen={openToast} onDismiss={dismissToast} onFocusInput={pauseToastTimer} onBlurInput={resumeToastTimer} />
-    </div>
-)}
-</div>
+<GlobalMessageToast auth={auth} embedded />
 
 
             {showUserMenu && auth?.user && (
@@ -896,6 +876,7 @@ const replyToToast = (toast) => {
 )}
 
 {ToastComponent}
+<StoryHost />
 
             <style>{`
                 @media (min-width: 768px) {
@@ -952,7 +933,11 @@ const replyToToast = (toast) => {
     );
 }
 
-export function AvatarImage({ user, size = 36 }) {
+export function AvatarImage({ user, size = 36, noRing = false }) {
+    return noRing ? <AvatarImageBase user={user} size={size} /> : <RingFrame user={user} size={size}><AvatarImageBase user={user} size={size} /></RingFrame>;
+}
+
+function AvatarImageBase({ user, size = 36 }) {
     const [imgError, setImgError] = useState(false);
     const src = user?.avatar_url;
     if (src && !imgError) {

@@ -23,21 +23,39 @@ function PasswordField({ label, value, onChange, error, ...rest }) {
         right={<EyeToggle show={show} onToggle={() => setShow(s => !s)} />} {...rest} />
 }
 
+/** Segmented pill: "I'm here to Shop" / "I'm here to Sell" */
+function RoleToggle({ value, onChange }) {
+    const opts = [{ v: 'buyer', l: "I'm here to Shop" }, { v: 'seller', l: "I'm here to Sell" }]
+    const idx = value === 'seller' ? 1 : 0
+    return (
+        <div role="tablist" style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 999, padding: 4, marginBottom: 18 }}>
+            <div aria-hidden style={{ position: 'absolute', top: 4, bottom: 4, left: 4, width: 'calc(50% - 4px)', borderRadius: 999, background: 'linear-gradient(135deg, #ff8a3d, #ff5c00)', boxShadow: '0 4px 14px rgba(255,92,0,0.35)', transform: `translateX(${idx * 100}%)`, transition: 'transform .25s cubic-bezier(.4,0,.2,1)' }} />
+            {opts.map(o => (
+                <button key={o.v} type="button" role="tab" aria-selected={value === o.v} onClick={() => onChange(o.v)}
+                    style={{ position: 'relative', zIndex: 1, height: 40, border: 'none', background: 'none', borderRadius: 999, color: value === o.v ? '#fff' : 'rgba(255,255,255,0.6)', fontWeight: 700, fontSize: 13.5, cursor: 'pointer' }}>{o.l}</button>
+            ))}
+        </div>
+    )
+}
+
 export function Login() {
     const { data, setData, post, processing, errors } = useForm({ email: '', password: '', remember: true })
     const submit = (e) => { e.preventDefault(); post('/login') }
     return (
         <>
             <Head title="Log in" />
-            <AuthShell title="Log in to see videos and shop from sellers you love"
+            <AuthShell title="Welcome back!" subtitle="Log in to your account to continue"
                 footer={<>Don't have an account? <Link href="/register" style={link}>Sign up</Link></>}>
                 <form onSubmit={submit} noValidate>
                     <IgInput label="Email" type="email" value={data.email} onChange={(e) => setData('email', e.target.value)} error={errors.email} autoComplete="email" autoCapitalize="none" />
                     <PasswordField label="Password" value={data.password} onChange={(e) => setData('password', e.target.value)} error={errors.password} autoComplete="current-password" />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 4px 10px', fontSize: 13 }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, color: 'rgba(255,255,255,0.6)', cursor: 'pointer' }}>
+                            <input type="checkbox" checked={data.remember} onChange={e => setData('remember', e.target.checked)} style={{ accentColor: '#FF6B35', width: 16, height: 16 }} /> Remember me
+                        </label>
+                        <Link href="/forgot-password" style={{ color: 'rgba(255,255,255,0.75)', textDecoration: 'none', fontWeight: 600 }}>Forgot password?</Link>
+                    </div>
                     <PrimaryButton type="submit" disabled={processing || !data.email || !data.password}>{processing ? <RiLoader4Line className="animate-spin" size={18} style={{ display: 'inline-block' }} /> : 'Log in'}</PrimaryButton>
-                    <p style={{ textAlign: 'center', marginTop: 18, fontSize: 13 }}>
-                        <Link href="/forgot-password" style={{ color: 'rgba(255,255,255,0.7)', textDecoration: 'none' }}>Forgot password?</Link>
-                    </p>
                 </form>
             </AuthShell>
         </>
@@ -45,9 +63,9 @@ export function Login() {
 }
 
 // Instagram order: email -> password -> name -> username -> (how will you use it)
-const STEPS = ['email', 'password', 'name', 'username', 'role']
+const STEPS = ['email', 'password', 'name', 'username']
 // which step owns which server error
-const FIELD_STEP = { email: 0, phone: 0, password: 1, password_confirmation: 1, name: 2, username: 3, role: 4 }
+const FIELD_STEP = { email: 0, phone: 0, role: 0, password: 1, password_confirmation: 1, name: 2, username: 3 }
 
 const strength = (p) => {
     let s = 0
@@ -100,7 +118,6 @@ export function Register() {
         data.password.length >= 8 && data.password === data.password_confirmation,
         data.name.trim().length >= 2,
         data.username.length >= 3 && status !== 'taken' && status !== 'checking',
-        true,
     ]
 
     const next = () => { if (valid[step] && step < STEPS.length - 1) { clearErrors(); setStep(step + 1) } }
@@ -108,33 +125,34 @@ export function Register() {
 
     const submit = (e) => {
         e.preventDefault()
-        if (step < STEPS.length - 1) return next()
+        if (!isLast) return next()
         if (!valid.every(Boolean)) return
         post('/register', {
             onError: (errs) => {
                 const keys = Object.keys(errs)
-                if (keys.length) setStep(Math.min(...keys.map(k => FIELD_STEP[k] ?? 4)))
+                if (keys.length) setStep(Math.min(...keys.map(k => FIELD_STEP[k] ?? 0)))
             },
         })
     }
 
     const titles = [
-        ['Sign up to shop and sell on Flockr', "We'll send a 6-digit code to confirm your email"],
+        ['Create your account', "We'll send a 6-digit code to confirm your email"],
         ['Create a password', 'Use at least 8 characters'],
         ["What's your name?", 'This is how people will see you'],
         ['Pick a username', 'Up to 15 characters: letters, numbers, _ and .'],
-        ['How will you use Flockr?', 'You can change this later'],
     ]
+    const isLast = step === STEPS.length - 1
 
     return (
         <>
             <Head title="Sign up" />
             <AuthShell title={titles[step][0]} subtitle={titles[step][1]}
                 back={step > 0 ? <BackButton onClick={back} /> : null}
-                footer={step === 0 ? <>Have an account? <Link href="/login" style={link}>Log in</Link></> : null}>
+                footer={step === 0 ? <>Already have an account? <Link href="/login" style={link}>Log in</Link></> : null}>
                 <form onSubmit={submit} noValidate>
                     {step === 0 && (
                         <>
+                            <RoleToggle value={data.role} onChange={(v) => setData('role', v)} />
                             <IgInput label="Email" type="email" value={data.email} onChange={(e) => setData('email', e.target.value)} error={errors.email} autoComplete="email" autoCapitalize="none" autoFocus />
                             <IgInput label="Phone (optional)" type="tel" value={data.phone} onChange={(e) => setData('phone', e.target.value)} error={errors.phone} autoComplete="tel" />
                         </>
@@ -177,27 +195,14 @@ export function Register() {
                         </>
                     )}
 
-                    {step === 4 && (
-                        <div style={{ display: 'grid', gap: 10, marginBottom: 6 }}>
-                            {[{ v: 'buyer', l: 'I want to shop', s: 'Discover & buy from Nigerian sellers', I: RiShoppingBag3Line }, { v: 'seller', l: 'I want to sell', s: 'Sell with videos and a store page', I: RiMovie2Line }].map(r => {
-                                const on = data.role === r.v
-                                return (
-                                    <button key={r.v} type="button" onClick={() => setData('role', r.v)}
-                                        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, textAlign: 'left', cursor: 'pointer', border: `1px solid ${on ? orange : 'rgba(255,255,255,0.14)'}`, background: on ? 'rgba(255,107,53,0.1)' : 'rgba(255,255,255,0.03)' }}>
-                                        <span style={{ width: 42, height: 42, borderRadius: 12, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: on ? orange : 'rgba(255,255,255,0.08)', color: '#fff', flexShrink: 0 }}><r.I size={21} style={{ display: 'block' }} /></span>
-                                        <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: 'block', color: '#fff', fontWeight: 700, fontSize: 15 }}>{r.l}</span><span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12 }}>{r.s}</span></span>
-                                        {on && <RiCheckLine size={20} color="#FF6B35" style={{ flexShrink: 0 }} />}
-                                    </button>
-                                )
-                            })}
-                            <p style={{ margin: '6px 2px 0', fontSize: 12, color: 'rgba(255,255,255,0.45)', lineHeight: 1.5 }}>
-                                By signing up you agree to our <Link href="/terms" style={link}>Terms</Link> and <Link href="/privacy" style={link}>Privacy Policy</Link>.
-                            </p>
-                        </div>
+                    {isLast && (
+                        <p style={{ margin: '4px 6px 6px', fontSize: 12, color: 'rgba(255,255,255,0.45)', lineHeight: 1.5 }}>
+                            By signing up you agree to our <Link href="/terms" style={link}>Terms</Link> and <Link href="/privacy" style={link}>Privacy Policy</Link>.
+                        </p>
                     )}
 
                     <PrimaryButton type="submit" disabled={!valid[step] || processing}>
-                        {processing ? <RiLoader4Line className="animate-spin" size={18} style={{ display: 'inline-block' }} /> : step < STEPS.length - 1 ? 'Next' : `Create ${data.role === 'seller' ? 'seller ' : ''}account`}
+                        {processing ? <RiLoader4Line className="animate-spin" size={18} style={{ display: 'inline-block' }} /> : !isLast ? 'Next' : 'Create account'}
                     </PrimaryButton>
                 </form>
             </AuthShell>

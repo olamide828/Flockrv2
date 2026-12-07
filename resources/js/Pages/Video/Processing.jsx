@@ -4,7 +4,6 @@ import { useEffect } from 'react'
 
 export default function Processing({ video }) {
   useEffect(() => {
-    // optional: poll for status updates
     const interval = setInterval(() => {
       router.reload({ only: ['video'] })
     }, 5000)
@@ -36,12 +35,12 @@ export default function Processing({ video }) {
           <div className="bg-[#111] border border-white/10 rounded-xl p-4 text-left text-xs text-white/60 space-y-2">
             <p><span className="text-white">Title:</span> {video.title || 'Untitled'}</p>
             <p><span className="text-white">Status:</span> {video.status}</p>
-            <p><span className="text-white">Video ID:</span> {video.id}</p>
+            <p><span className="text-white">Video ID:</span> {video.ulid}</p>
           </div>
 
           {isDone && (
             <button
-              onClick={() => router.visit(`/video/${video.id}`)}
+              onClick={() => router.visit(`/@${video.user?.username}/video/${video.ulid}`)}
               className="w-full py-3 rounded-full bg-[#ff5c00] font-bold"
             >
               Watch Video

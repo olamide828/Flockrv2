@@ -13,14 +13,16 @@ import RoomMediaPlayer from './RoomMediaPlayer'
 import RoomMediaLightbox from './RoomMediaLightBox';
 import { fmtTime } from './Helpers'
 import GlassHeader, { GlassIconBtn } from '@/Components/Chat/GlassHeader'
+import outbox from '@/lib/outbox'
 import GlassComposer from '@/Components/Chat/GlassComposer'
+import AudioBubble from '@/Components/Chat/AudioBubble'
 import { GLASS } from '@/Components/Chat/glass'
-import MessageActionMenu, { ReactionChips, toggleMyReaction } from '@/Components/Chat/MessageActionMenu'
+import MessageActionMenu, { ReactionChips, ReactionSheet, toggleMyReaction } from '@/Components/Chat/MessageActionMenu'
 import Ticks, { tickState } from '@/Components/Chat/Ticks'
 import MentionText from '@/Components/Common/MentionText'
 import { mergeIncoming, settleOptimistic, markFailed, markSending, isNetworkFailure, useElementHeight } from '@/Components/Chat/useChatMessages'
 
-export default function RoomChat({ room, auth, onBack, onOpenMembers, onOpenRules, onOpenSettings, onLeaveRoom, showToast, initialMediaMessageId, onConsumedInitialMedia }) {
+export default function RoomChat({ room, auth, onBack, onOpenMembers, onOpenRules, onOpenSettings, onLeaveRoom, showToast, initialMediaMessageId, onConsumedInitialMedia, focusMessageId, onConsumedFocus }) {
   const [messages,  setMessages]  = useState([])
   const [loading,   setLoading]   = useState(true)
   const [hasMore,   setHasMore]   = useState(false)
@@ -28,6 +30,7 @@ export default function RoomChat({ room, auth, onBack, onOpenMembers, onOpenRule
   const [sending,   setSending]   = useState(false)
   const [replyTo,   setReplyTo]   = useState(null)
   const [msgAction, setMsgAction] = useState(null)
+  const [rxMsgId, setRxMsgId] = useState(null)
   const [editingMsg, setEditingMsg] = useState(null)
   const startPt = useRef({ x: 0, y: 0 })
   const [lightboxIndex, setLightboxIndex] = useState(null)
@@ -54,7 +57,7 @@ const typingTimersRef = useRef({})
   // Everyone can share a public room. Only the seller can share a private one.
   const canShare = !room.is_private || isOwner
 
-  const mediaMessages = messages.filter(m => m.media_url && !m.is_deleted)
+  const mediaMessages = messages.filter(m => m.media_url && m.media_type !== 'audio' && !m.is_deleted)
   const openLightbox = (msg) => {
     const i = mediaMessages.findIndex(m => m.id === msg.id)
     if (i !== -1) setLightboxIndex(i)
@@ -83,6 +86,19 @@ const typingTimersRef = useRef({})
   useEffect(() => {
     if (!loading) setTimeout(() => bottomRef.current?.scrollIntoView({ behavior:'smooth' }), 60)
   }, [messages.length, loading])
+
+  useEffect(() => {
+    if (!focusMessageId || loading) return
+    const t = setTimeout(() => {
+      const el = document.querySelector(`[data-room-msg="${focusMessageId}"]`)
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        el.animate?.([{ background: 'rgba(255,107,53,0.32)' }, { background: 'rgba(255,107,53,0.32)', offset: 0.6 }, { background: 'transparent' }], { duration: 2800 })
+      }
+      onConsumedFocus?.()
+    }, 400)
+    return () => clearTimeout(t)
+  }, [focusMessageId, loading])
 
   useEffect(() => {
     if (!initialMediaMessageId || loading) return
@@ -117,7 +133,7 @@ useEffect(() => {
 
     channel.listenForWhisper('typing', (e) => {
       if (e.user_id === auth?.user?.id) return
-      setTypingUsers(prev => ({ ...prev, [e.user_id]: e.name || 'Someone' }))
+      setTypingUsers(prev => ({ ...prev, [e.user_id]: { name: e.name || 'Someone', mode: e.mode || 'typing' } }))
       clearTimeout(typingTimersRef.current[e.user_id])
       typingTimersRef.current[e.user_id] = setTimeout(() => {
         setTypingUsers(prev => {
@@ -125,7 +141,7 @@ useEffect(() => {
           delete next[e.user_id]
           return next
         })
-      }, 2000)
+      }, e.mode === 'recording' ? 4500 : 2500)
     })
     channelRef.current = channel
     return () => {
@@ -138,6 +154,15 @@ useEffect(() => {
   }, [room.id])
 
   useEffect(() => { if (replyTo) inputRef.current?.focus() }, [replyTo])
+
+  const recTimerRef = useRef(null)
+  const onRecordingChange = (on) => {
+    clearInterval(recTimerRef.current)
+    if (!on) return
+    const ping = () => { try { window.Echo?.private(`room.${room.id}`).whisper('typing', { user_id: auth?.user?.id, name: auth?.user?.name, mode: 'recording' }) } catch {} }
+    ping(); recTimerRef.current = setInterval(ping, 2500)
+  }
+  useEffect(() => () => clearInterval(recTimerRef.current), [])
 
   const broadcastTyping = () => {
     if (!window.Echo) return
@@ -175,9 +200,19 @@ useEffect(() => {
   }
 
   // Sends (or re-sends) one optimistic message. No internet / timeout / server error → the bubble stays with a red Retry.
-  const deliver = async (opt) => {
-    const p = opt._payload
-    try {
+  const deliver = (opt) => {
+    const rid = room.id
+    const run = async (o) => {
+      const p = o._payload
+      if (p.voice) {
+        const fd = new FormData()
+        fd.append('voice', p.voice)
+        fd.append('audio_duration', String(p.duration || 0))
+        if (p.waveform?.length) fd.append('waveform', JSON.stringify(p.waveform))
+        if (p.reply_to_id) fd.append('reply_to_id', p.reply_to_id)
+        const { data: vd } = await axios.post(`/api/community/rooms/${rid}/voice`, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 })
+        return vd
+      }
       let media_url = p.media_url ?? null
       const media_type = p.media_type ?? null
       if (p.file && !media_url) {
@@ -186,26 +221,32 @@ useEffect(() => {
         form.append('type', media_type)
         const { data } = await axios.post('/api/upload/media', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 })
         media_url = data.url
-        opt._payload = { ...p, media_url }   // if only the message POST fails later, Retry won't upload the file again
+        p.media_url = media_url   // if only the message POST fails later, Retry won't upload the file again
       }
-      const { data } = await axios.post(`/api/community/rooms/${room.id}/messages`, {
-        body: p.body, media_url, media_type, reply_to_id: p.reply_to_id,
-      }, { timeout: 20000 })
-      setMessages(prev => settleOptimistic(prev, opt.id, data))
-    } catch (err) {
-      if (isNetworkFailure(err)) {
-        setMessages(prev => markFailed(prev, opt.id).map(m => m.id === opt.id ? { ...m, _payload: opt._payload } : m))
-      } else {
-        setMessages(prev => prev.filter(m => m.id !== opt.id))
-        showToast?.(err.response?.data?.message ?? 'Could not send that message.', 'error')
-      }
+      const { data } = await axios.post(`/api/community/rooms/${rid}/messages`, { body: p.body, media_url, media_type, reply_to_id: p.reply_to_id }, { timeout: 20000 })
+      return data
     }
+    outbox.send(`room:${rid}`, opt, run)   // keeps going if you leave the room; retries on its own when offline
   }
+
+  useEffect(() => outbox.subscribe((ev) => {
+    if (ev.scope !== `room:${room.id}`) return
+    if (ev.type === 'sending') setMessages(prev => markSending(prev, ev.optId))
+    else if (ev.type === 'failed') setMessages(prev => markFailed(prev, ev.optId))
+    else if (ev.type === 'done') setMessages(prev => prev.some(m => m.id === ev.optId) ? settleOptimistic(prev, ev.optId, ev.data) : (prev.some(m => m.id === ev.data.id) ? prev : [...prev, ev.data]))
+    else if (ev.type === 'dropped') { setMessages(prev => prev.filter(m => m.id !== ev.optId)); showToast?.(ev.message ?? 'Could not send that message.', 'error') }
+  }), [room.id])
+
+  // bubbles still being sent from before you left this room
+  useEffect(() => {
+    const pend = outbox.pending(`room:${room.id}`)
+    if (pend.length) setMessages(prev => [...prev, ...pend.filter(o => !prev.some(m => m.id === o.id))])
+  }, [room.id])
 
   const retrySend = (msg) => {
     if (!msg?._payload) return
     setMessages(prev => markSending(prev, msg.id))
-    deliver(msg)
+    if (outbox.has(msg.id)) outbox.retry(msg.id); else deliver(msg)
   }
 
   const send = async (e) => {
@@ -225,6 +266,19 @@ useEffect(() => {
     setMessages(p => [...p, opt])
     setBody(''); setReplyTo(null); setPendingMedia(null)
     if (inputRef.current) inputRef.current.style.height = 'auto'
+    deliver(opt)
+  }
+
+  const sendVoice = async (file, duration, waveform) => {
+    if (!auth?.user) { router.visit('/login'); return }
+    const opt = {
+      id: `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, user_id: auth.user.id, body: null,
+      media_url: URL.createObjectURL(file), media_type: 'audio', audio_duration: duration, waveform,
+      created_at: new Date().toISOString(), user: auth.user,
+      reply_to: replyTo, reply_to_id: replyTo?.id ?? null, _opt: true, _optimistic: true,
+      _payload: { voice: file, duration, waveform, reply_to_id: replyTo?.id ?? null },
+    }
+    setMessages(p => [...p, opt]); setReplyTo(null)
     deliver(opt)
   }
 
@@ -385,7 +439,7 @@ const showName = !mine && (!prevMsg || prevMsg.user_id !== msg.user_id || prevMs
 const showAv   = !mine && (!nextMsg || nextMsg.user_id !== msg.user_id || nextMsg.is_system)
 
               return (
-                <div key={msg.id}
+                <div key={msg.id} data-room-msg={msg.id}
                   onTouchStart={e => { onTouchStart(e, msg); onPressStart(e, msg) }}
                   onTouchMove={e  => onTouchMove(e, msg)}
                   onTouchEnd={e   => { onTouchEnd(e, msg); onPressEnd() }}
@@ -413,6 +467,16 @@ const showAv   = !mine && (!nextMsg || nextMsg.user_id !== msg.user_id || nextMs
                     {msg.is_deleted ? (
                       <div style={{ padding:'9px 14px', background:'rgba(255,255,255,0.04)', border:'1px dashed rgba(255,255,255,0.12)', borderRadius: mine ? '18px 5px 5px 18px' : '5px 18px 18px 5px', color:'rgba(255,255,255,0.35)', fontSize:13, fontStyle:'italic' }}>
                         This message was deleted
+                      </div>
+                    ) : msg.media_type === 'audio' && msg.media_url ? (
+                      <div style={{
+                        padding: '8px 12px',
+                        background: mine ? 'linear-gradient(135deg, rgba(255,107,53,0.88), rgba(255,92,0,0.72))' : 'rgba(255,255,255,0.10)',
+                        backdropFilter: 'blur(18px) saturate(170%)', WebkitBackdropFilter: 'blur(18px) saturate(170%)',
+                        border: mine ? '1px solid rgba(255,190,150,0.35)' : '1px solid rgba(255,255,255,0.16)',
+                        borderRadius: mine ? '18px 18px 5px 18px' : '18px 18px 18px 5px', color: '#fff',
+                      }}>
+                        <AudioBubble src={msg.media_url} duration={msg.audio_duration} mine={mine} waveform={msg.waveform} />
                       </div>
                     ) : msg.media_url ? (
                       <div style={{
@@ -451,7 +515,7 @@ const showAv   = !mine && (!nextMsg || nextMsg.user_id !== msg.user_id || nextMs
                     )}
 
                     {!msg.is_deleted && msg.reactions?.length > 0 && (
-                      <ReactionChips reactions={msg.reactions} myId={auth?.user?.id} mine={mine} onToggle={(emoji) => reactTo(msg, emoji)} />
+                      <ReactionChips reactions={msg.reactions} myId={auth?.user?.id} mine={mine} onOpen={() => setRxMsgId(msg.id)} />
                     )}
 
                     <span style={{ display:'inline-flex', alignItems:'center', gap:4, color:'rgba(255,255,255,0.3)', fontSize:10, padding: mine ? '0 4px 0 0' : '0 0 0 4px' }}>
@@ -473,11 +537,13 @@ const showAv   = !mine && (!nextMsg || nextMsg.user_id !== msg.user_id || nextMs
         ))}
 
         {(() => {
-          const names = Object.values(typingUsers)
-          if (names.length === 0) return null
+          const people = Object.values(typingUsers)
+          if (people.length === 0) return null
+          const names = people.map(p => p.name)
+          const rec = people.every(p => p.mode === 'recording')
           const text = names.length === 1
-            ? `${names[0]} is typing`
-            : `${names[0]} and ${names.length - 1} other${names.length - 1 > 1 ? 's' : ''} typing`
+            ? `${names[0]} is ${rec ? 'recording audio' : 'typing'}`
+            : `${names[0]} and ${names.length - 1} other${names.length - 1 > 1 ? 's' : ''} ${rec ? 'recording audio' : 'typing'}`
           return (
             <div style={{ display:'flex', alignItems:'center', gap:8, padding:'2px 16px', marginTop:4 }}>
               <span style={{ color:'rgba(255,255,255,0.4)', fontSize:12, fontStyle:'italic' }}>{text}</span>
@@ -532,6 +598,7 @@ const showAv   = !mine && (!nextMsg || nextMsg.user_id !== msg.user_id || nextMs
         </>}
       />
 
+      {rxMsgId && (() => { const rm = messages.find(m => m.id === rxMsgId); return rm?.reactions?.length ? <ReactionSheet anonymous reactions={rm.reactions} myId={auth?.user?.id} onRemoveMine={(emoji) => reactTo(rm, emoji)} onClose={() => setRxMsgId(null)} /> : null })()}
       {msgAction && (
         <MessageActionMenu
           msg={msgAction.msg} rect={msgAction.rect} mine={isMine(msgAction.msg)}
@@ -566,6 +633,9 @@ const showAv   = !mine && (!nextMsg || nextMsg.user_id !== msg.user_id || nextMs
           value={body}
           onChange={setBody}
           onSubmit={send}
+          onVoice={editingMsg ? undefined : sendVoice}
+          onRecordingChange={onRecordingChange}
+          onVoiceError={(m) => showToast?.(m, 'error')}
           onPickMedia={(file) => {
             if (file.size > MAX_UPLOAD_MB * 1024 * 1024) { showToast?.(`That file is too big — max ${MAX_UPLOAD_MB}MB.`, 'error'); return }
             setPendingMedia({ preview: URL.createObjectURL(file), type: file.type.startsWith('video/') ? 'video' : 'image', file })

@@ -9,7 +9,7 @@ import {
   RiMoreLine, RiCloseLine, RiInformationLine, RiFullscreenLine, RiBookmarkLine, RiBookmarkFill,
 } from 'react-icons/ri'
 import MentionText from '@/Components/Common/MentionText'
-import MentionSuggest, { detectMention, applyMention } from '@/Components/Common/MentionSuggest'
+import MentionSuggest, { detectMention, applyMention, applyMentions } from '@/Components/Common/MentionSuggest'
 import Av from '@/Components/Community/Av'
 import FollowButton from '@/Components/Community/FollowButton'
 import PostVideoPlayer from '@/Components/Community/PostVideoPlayer'
@@ -18,6 +18,8 @@ import PostShareSheet from '@/Components/Community/PostShareSheet'
 import PostPoll from '@/Components/Community/PostPoll'
 import PostViewersSheet from '@/Components/Community/PostViewersSheet'
 import PostReportModal from '@/Components/Community/PostReportModal'
+import CommentMenuSheet from '@/Components/Community/CommentMenuSheet'
+import ConfirmModal from '@/Components/Community/ConfirmModal'
 import MediaLightbox from '@/Components/Community/MediaLightBox'
 import { timeAgo, fmtCount } from '@/Components/Community/Helpers'
 import VerifiedBadge from '@/Components/VerifiedBadge'
@@ -57,7 +59,7 @@ function ReplyItem({ reply, postOwnerId, currentUserId, onReply, onDelete }) {
   const canDel = currentUserId && reply.user?.id === currentUserId
 
   return (
-    <div style={{ display: 'flex', gap: 8, opacity: reply._opt ? 0.55 : 1 }}>
+    <div data-comment-id={reply.id} style={{ display: 'flex', gap: 8, opacity: reply._opt ? 0.55 : 1, borderRadius: 10 }}>
       <Link href={`/@${reply.user?.username}`} style={{ flexShrink: 0 }}>
         <Av user={reply.user} size={28} />
       </Link>
@@ -76,11 +78,8 @@ function ReplyItem({ reply, postOwnerId, currentUserId, onReply, onDelete }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <LikeBtn commentId={reply.id} initialCount={reply.likes_count ?? 0} initialLiked={reply.is_liked_by_me ?? false} size={12} />
           <button onClick={() => onReply(reply)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'rgba(255,255,255,0.35)', fontSize: 11, fontWeight: 600 }}>Reply</button>
-          {currentUserId && !canDel && (
-            <button onClick={() => window.dispatchEvent(new CustomEvent('flockr:report-post-comment', { detail: reply }))} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'rgba(255,255,255,0.25)', fontSize: 11, fontWeight: 600 }}>Report</button>
-          )}
-          {canDel && (
-            <button onClick={() => onDelete(reply, true)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'rgba(255,255,255,0.25)', fontSize: 11, fontWeight: 600 }}>Delete</button>
+          {currentUserId && (
+            <button aria-label="More" onClick={() => window.dispatchEvent(new CustomEvent('flockr:comment-menu', { detail: { comment: reply, isReply: true } }))} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'rgba(255,255,255,0.4)', display: 'flex' }}><RiMoreLine size={16} /></button>
           )}
         </div>
       </div>
@@ -89,7 +88,8 @@ function ReplyItem({ reply, postOwnerId, currentUserId, onReply, onDelete }) {
 }
 
 function CommentItem({ comment, postOwnerId, currentUserId, onReply, onDelete, onPin }) {
-  const [showReplies, setShowReplies] = useState(false)
+  const target = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('comment') : null
+  const [showReplies, setShowReplies] = useState(() => !!target && (comment.replies ?? []).some(r => String(r.id) === target))
   const isCreator = comment.user?.id === postOwnerId
   const canDel = currentUserId && comment.user?.id === currentUserId
   const isPostOwner = currentUserId === postOwnerId
@@ -101,7 +101,7 @@ function CommentItem({ comment, postOwnerId, currentUserId, onReply, onDelete, o
   }
 
   return (
-    <div style={{ display: 'flex', gap: 10, padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,0.05)', opacity: comment._opt ? 0.55 : 1 }}>
+    <div data-comment-id={comment.id} style={{ display: 'flex', gap: 10, padding: '14px 16px', borderBottom: '1px solid rgba(255,255,255,0.05)', opacity: comment._opt ? 0.55 : 1 }}>
       <Link href={`/@${comment.user?.username}`} style={{ flexShrink: 0 }}>
         <Av user={comment.user} size={36} />
       </Link>
@@ -118,16 +118,8 @@ function CommentItem({ comment, postOwnerId, currentUserId, onReply, onDelete, o
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <LikeBtn commentId={comment.id} initialCount={comment.likes_count ?? 0} initialLiked={comment.is_liked_by_me ?? false} size={13} />
           <button onClick={() => onReply({ rootId: comment.id, tagUsername: null })} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'rgba(255,255,255,0.35)', fontSize: 12, fontWeight: 600 }}>Reply</button>
-          {isPostOwner && (
-            <button onClick={() => onPin(comment)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: comment.is_pinned ? '#FF6B35' : 'rgba(255,255,255,0.3)', fontSize: 12, fontWeight: 600 }}>
-              {comment.is_pinned ? 'Unpin' : 'Pin'}
-            </button>
-          )}
-          {currentUserId && !canDel && (
-            <button onClick={() => window.dispatchEvent(new CustomEvent('flockr:report-post-comment', { detail: comment }))} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'rgba(255,255,255,0.25)', fontSize: 12, fontWeight: 600 }}>Report</button>
-          )}
-          {canDel && (
-            <button onClick={() => onDelete(comment, false)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: 'rgba(255,255,255,0.25)', fontSize: 12, fontWeight: 600 }}>Delete</button>
+          {currentUserId && (
+            <button aria-label="More" onClick={() => window.dispatchEvent(new CustomEvent('flockr:comment-menu', { detail: { comment: comment, isReply: false } }))} style={{ marginLeft: 'auto', background: 'none', border: 'none', cursor: 'pointer', padding: 2, color: 'rgba(255,255,255,0.4)', display: 'flex' }}><RiMoreLine size={17} /></button>
           )}
         </div>
 
@@ -293,7 +285,29 @@ export default function CommunityPost({ post: initPost, comments: initComments }
     }
   }, [post.id])
 
-  // Report on a reply/comment (Report button inside CommentItem / ReplyItem fires this event)
+  // ⋯ menu for a comment/reply (CommentItem / ReplyItem fire this event)
+  const [menu, setMenu] = useState(null)
+  const [confirmDel, setConfirmDel] = useState(null)
+  useEffect(() => {
+    const h = (e) => setMenu(e.detail)
+    window.addEventListener('flockr:comment-menu', h)
+    return () => window.removeEventListener('flockr:comment-menu', h)
+  }, [])
+
+  // Arrived from a "you were tagged" notification → scroll to that comment and flash it
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('comment')
+    if (!id) return
+    const t = setTimeout(() => {
+      const el = document.querySelector(`[data-comment-id="${id}"]`)
+      if (!el) return
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el.animate?.([{ background: 'rgba(255,107,53,0.32)' }, { background: 'rgba(255,107,53,0.32)', offset: 0.6 }, { background: 'transparent' }], { duration: 2800 })
+    }, 350)
+    return () => clearTimeout(t)
+  }, [])
+
+  // Report on a reply/comment
   const [reportingComment, setReportingComment] = useState(null)
   useEffect(() => {
     const h = (e) => setReportingComment(e.detail)
@@ -338,6 +352,19 @@ export default function CommunityPost({ post: initPost, comments: initComments }
       {ToastComponent}
       {showShare && <PostShareSheet post={post} onClose={() => setShowShare(false)} />}
       {showViewers && <PostViewersSheet postId={post.id} onClose={() => setShowViewers(false)} />}
+      {menu && (
+        <CommentMenuSheet comment={menu.comment} isReply={menu.isReply} meId={auth?.user?.id} postOwnerId={post.user_id}
+          onClose={() => setMenu(null)}
+          onReply={(c, isReply) => { /* focus the composer with a tag */ const root = isReply ? comments.find(x => (x.replies ?? []).some(r => r.id === c.id))?.id : c.id; setReplyTo({ rootId: root ?? c.id, tagUsername: isReply ? c.user?.username : null }) }}
+          onPin={handlePin}
+          onReport={(c) => setReportingComment(c)}
+          onDelete={(c, isReply) => setConfirmDel({ comment: c, isReply })}
+          onCopied={() => showToast('Copied')} />
+      )}
+      {confirmDel && (
+        <ConfirmModal title="Delete this comment?" message="This can't be undone." confirmLabel="Delete" cancelLabel="Cancel" danger
+          onConfirm={() => { const d = confirmDel; setConfirmDel(null); handleDelete(d.comment, d.isReply) }} onClose={() => setConfirmDel(null)} />
+      )}
       {reportingComment && (
         <PostReportModal
           post={post}
@@ -520,7 +547,7 @@ export default function CommunityPost({ post: initPost, comments: initComments }
               {mention && (
                 <div style={{ marginBottom: 8 }}>
                   <MentionSuggest query={mention.query} onClose={() => setMention(null)}
-                    onPick={(u) => { setBody(b => applyMention(b, mention, u.username)); setTimeout(() => inputRef.current?.focus(), 0) }} />
+                    onPickMany={(us) => { setBody(b => applyMentions(b, mention, us.map(u => u.username))); setTimeout(() => inputRef.current?.focus(), 0) }} />
                 </div>
               )}
               <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 10, alignItems: 'center' }}>

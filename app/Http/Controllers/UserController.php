@@ -164,6 +164,22 @@ if ($authUserId && $products->isNotEmpty()) {
             } catch (\Throwable) {}
             DB::table('users')->where('id', $me->id)->increment('following_count');
             DB::table('users')->where('id', $user->id)->increment('followers_count');
+
+            // Followed back → flockmates: open a chat for both (shows "Say hello!") and tell the first follower.
+            try {
+                if ($user->isFollowing($me)) {
+                    $convId = DB::table('conversation_user as a')
+                        ->join('conversation_user as b', 'a.conversation_id', '=', 'b.conversation_id')
+                        ->where('a.user_id', $me->id)->where('b.user_id', $user->id)
+                        ->value('a.conversation_id');
+                    if (!$convId) {
+                        $conv = \App\Models\Conversation::create();
+                        $conv->participants()->attach([$me->id, $user->id]);
+                        $convId = $conv->id;
+                    }
+                    \App\Support\NotifyOnce::send($user, new \App\Notifications\FlockmatesNotification($me, (int) $convId), 'flockmates', ['user_id' => $me->id]);
+                }
+            } catch (\Throwable $e) { report($e); }
         }
 
         return response()->json([

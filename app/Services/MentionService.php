@@ -31,13 +31,13 @@ class MentionService
             ->concat(UserBlock::where('blocked_id', $actor->id)->pluck('blocker_id'))->all();
 
         $users = User::whereIn(\DB::raw('lower(username)'), $names)
-            ->where('is_active', true)
+            ->where(fn ($q) => $q->where('is_active', true)->orWhereNull('is_active'))
             ->where('id', '!=', $actor->id)
             ->whereNotIn('id', array_merge($blocked, $skipUserIds))
             ->get();
 
         foreach ($users as $u) {
-            try { $u->notify(new MentionNotification($actor, $where, (string) $text, $url)); } catch (\Throwable) {}
+            try { $u->notify(new MentionNotification($actor, $where, (string) $text, $url)); } catch (\Throwable $e) { report($e); }
         }
         return $users->count();
     }

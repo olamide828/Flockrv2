@@ -3,10 +3,6 @@ import { router, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { RiArrowRightLine, RiCloseLine, RiFireFill, RiHeartFill } from 'react-icons/ri';
 
-/**
- * Animated "your saved item is back" modal. Mount once in AppLayout.
- * Pulls unread wishlist restock alerts; dismissing marks them read so it never repeats.
- */
 export default function RestockModal() {
     const { auth } = usePage().props;
     const [items, setItems] = useState([]);
@@ -16,7 +12,6 @@ export default function RestockModal() {
     useEffect(() => {
         if (!auth?.user) return;
         let live = true;
-        // small delay so it doesn't fight with the first paint / other announcement modals
         const t = setTimeout(() => {
             axios.get('/api/restock-alerts').then(r => {
                 if (!live || !r.data.items?.length) return;

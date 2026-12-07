@@ -55,14 +55,20 @@ class HandleInertiaRequests extends Middleware
                     'total_sales' => $user->total_sales ?? 0,
                     'wallet_balance' => $user->wallet_balance, 
                     'notification_preferences' => $user->notification_preferences ?? [],
+                    // People who sent me something I haven't read — only chats that actually show in my inbox
+                    // (not archived, not deleted-by-me, not already-removed messages), so the badge can't get stuck.
                     'unread_messages' => $user
-                        ? Message::whereHas('conversation.participants', function ($q) use ($user) {
-                            $q->where('user_id', $user->id);
-                        })
-                            ->whereNull('read_at')
-                            ->where('sender_id', '!=', $user->id)
-                            ->distinct('sender_id')
-                            ->count('sender_id')
+                        ? (int) \Illuminate\Support\Facades\DB::table('messages')
+                            ->join('conversation_user as cu', function ($j) use ($user) {
+                                $j->on('cu.conversation_id', '=', 'messages.conversation_id')->where('cu.user_id', '=', $user->id);
+                            })
+                            ->whereNull('messages.read_at')
+                            ->where('messages.sender_id', '!=', $user->id)
+                            ->whereNull('cu.archived_at')
+                            ->where(fn ($q) => $q->whereNull('cu.cleared_at')->orWhereColumn('messages.created_at', '>', 'cu.cleared_at'))
+                            ->where(fn ($q) => $q->whereNull('messages.is_deleted')->orWhere('messages.is_deleted', false))
+                            ->distinct()
+                            ->count('messages.sender_id')
                         : 0,
 
 

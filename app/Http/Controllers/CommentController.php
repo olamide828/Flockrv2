@@ -209,7 +209,7 @@ class CommentController extends Controller
             try {
                 app(\App\Services\MentionService::class)->notify(
                     $body, Auth::user(), 'comment',
-                    "/@{$video->user->username}/video/{$video->ulid}",
+                    "/@{$video->user->username}/video/{$video->ulid}?comment={$comment->id}",
                     array_filter([$video->user_id, isset($parent) ? $parent->user_id : null])
                 );
             } catch (\Throwable) {}

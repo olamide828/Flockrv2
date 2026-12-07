@@ -1,5 +1,6 @@
 import axios from 'axios';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { RiHashtag } from 'react-icons/ri';
 
 const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : String(n));
@@ -16,6 +17,9 @@ export default function HashtagInput({ value, onChange, separator = ' ', kind = 
     const [hi, setHi] = useState(0);
     const wrap = useRef(null);
     const timer = useRef(null);
+    const inputRef = useRef(null);
+    const [pos, setPos] = useState(null);
+    const menu = useRef(null);
 
     const splitter = separator.trim() === ',' ? /,\s*/ : /[\s,]+/;
     const parts = (value ?? '').split(splitter);
@@ -33,11 +37,30 @@ export default function HashtagInput({ value, onChange, separator = ' ', kind = 
     }, [current, open, kind]);
 
     useEffect(() => {
-        const close = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
+        const close = (e) => { if (wrap.current && !wrap.current.contains(e.target) && !(menu.current && menu.current.contains(e.target))) setOpen(false); };
         document.addEventListener('mousedown', close);
         document.addEventListener('touchstart', close);
         return () => { document.removeEventListener('mousedown', close); document.removeEventListener('touchstart', close); };
     }, []);
+
+    // Float the list above everything (portal + fixed) so scrolling sheets can't clip it;
+    // flip above the input when there's no room below (keyboard / bottom of screen).
+    const place = () => {
+        const el = inputRef.current; if (!el) return;
+        const r = el.getBoundingClientRect();
+        const vh = window.visualViewport?.height ?? window.innerHeight;
+        const below = vh - r.bottom - 8, above = r.top - 8;
+        const up = below < 180 && above > below;
+        setPos({ left: r.left, width: r.width, ...(up ? { bottom: window.innerHeight - r.top + 6, maxH: Math.min(260, above) } : { top: r.bottom + 6, maxH: Math.min(260, Math.max(120, below)) }) });
+    };
+    useLayoutEffect(() => {
+        if (!open) return;
+        place();
+        const on = () => place();
+        window.addEventListener('resize', on); window.addEventListener('scroll', on, true);
+        window.visualViewport?.addEventListener('resize', on);
+        return () => { window.removeEventListener('resize', on); window.removeEventListener('scroll', on, true); window.visualViewport?.removeEventListener('resize', on); };
+    }, [open, list.length, value]);
 
     const used = new Set(parts.slice(0, -1).map((t) => t.replace(/^#/, '').toLowerCase()));
     const shown = list.filter((t) => !used.has(t.tag));
@@ -59,6 +82,7 @@ export default function HashtagInput({ value, onChange, separator = ' ', kind = 
     return (
         <div ref={wrap} style={{ position: 'relative', ...style }}>
             <input
+                ref={inputRef}
                 value={value}
                 onChange={(e) => { onChange(e.target.value); setOpen(true); }}
                 onFocus={() => setOpen(true)}
@@ -68,8 +92,8 @@ export default function HashtagInput({ value, onChange, separator = ' ', kind = 
                 autoCapitalize="none"
                 style={inputStyle}
             />
-            {open && shown.length > 0 && (
-                <div style={{ position: 'absolute', left: 0, right: 0, top: '100%', marginTop: 6, zIndex: 500, background: '#1a1a1d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 14, overflow: 'hidden', boxShadow: '0 16px 40px rgba(0,0,0,0.55)', maxHeight: 260, overflowY: 'auto' }}>
+            {open && shown.length > 0 && pos && createPortal(
+                <div ref={menu} style={{ position: 'fixed', left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, zIndex: 5000, background: '#1a1a1d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 14, overflow: 'hidden', boxShadow: '0 16px 40px rgba(0,0,0,0.55)', maxHeight: pos.maxH, overflowY: 'auto' }}>
                     <div style={{ padding: '8px 12px 4px', fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.3)' }}>
                         {current ? 'Matching tags' : 'Trending now'}
                     </div>
@@ -90,7 +114,8 @@ export default function HashtagInput({ value, onChange, separator = ' ', kind = 
                             </button>
                         );
                     })}
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

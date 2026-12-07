@@ -29,8 +29,8 @@ export default function ProPlansSheet({ onClose }) {
 
     return (
         <>
-            <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 300, background: 'rgba(0,0,0,0.75)' }} />
-            <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 301, maxHeight: '88vh', overflowY: 'auto', background: '#111', borderRadius: '24px 24px 0 0', padding: '20px 20px 32px' }}>
+            <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(0,0,0,0.75)' }} />
+            <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 1101, maxHeight: '88vh', overflowY: 'auto', background: '#111', borderRadius: '24px 24px 0 0', padding: '20px 20px 32px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <RiVipCrownLine size={20} color="#FBBF24" />

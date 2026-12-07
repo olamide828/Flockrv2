@@ -73,7 +73,7 @@ function GlobalSearch() {
 }
 
 
-// Your logo lives at public/flockr_logo_orange.<ext>. We try the common extensions, then fall back to the text mark.
+
 const LOGO_EXTS = ['png', 'svg', 'webp', 'jpg']
 function BrandLogo() {
   const [i, setI] = useState(0)

@@ -3,20 +3,18 @@ import { useEffect, useState } from 'react'
 const SPLASH_KEY = 'flockr_splash_shown'
 
 export default function SplashScreen({ onFinish }) {
-    const [phase, setPhase] = useState('in')  // 'in' | 'hold' | 'out'
+    const [phase, setPhase] = useState('in') 
 
     useEffect(() => {
-        // Phase 1: animate in (800ms)
+  
         const holdTimer = setTimeout(() => {
             setPhase('hold')
         }, 800)
 
-        // Phase 2: hold (1400ms total)
         const outTimer = setTimeout(() => {
             setPhase('out')
         }, 1800)
 
-        // Phase 3: fade out complete, call onFinish
         const finishTimer = setTimeout(() => {
             sessionStorage.setItem(SPLASH_KEY, '1')
             onFinish?.()
@@ -39,7 +37,7 @@ export default function SplashScreen({ onFinish }) {
                 opacity: phase === 'out' ? 0 : 1,
                 transition: phase === 'out' ? 'opacity 0.6s ease' : 'none',
             }}>
-                {/* Icon — same layout as Instagram: just the logo, centered */}
+                
                 <div style={{
                     width: 96, height: 96,
                     borderRadius: 28,
@@ -61,7 +59,7 @@ export default function SplashScreen({ onFinish }) {
 />
                 </div>
 
-                {/* Animated letters — below the icon, smaller */}
+               
                 <div style={{
                     display: 'flex', alignItems: 'center', marginTop: 28,
                     overflow: 'hidden',
@@ -86,7 +84,7 @@ export default function SplashScreen({ onFinish }) {
                     ))}
                 </div>
 
-                {/* Bottom credit — like "from Meta" */}
+                
                 <div style={{
                     position: 'absolute', bottom: 36,
                     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,

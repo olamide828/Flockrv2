@@ -3,7 +3,7 @@
 @import "tailwindcss";
 @import "./icon-buttons.css";
 
-/* ── Design Tokens ─────────────────────────────────────────────────────────── */
+/* Design Tokens ─────────────────────────────────────────────────────────── */
 :root {
   --flockr-black:    #0a0a0a;
   --flockr-surface:  #111111;
@@ -36,7 +36,7 @@
   --sidebar-width: 240px;
 }
 
-/* ── Base ────────────────────────────────────────────────────────────────────── */
+/* Base ────────────────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 
 html {
@@ -54,7 +54,7 @@ body {
   background: var(--flockr-black);
 }
 
-/* ── Custom Scrollbar ────────────────────────────────────────────────────────── */
+/*  Custom Scrollbar  */
 ::-webkit-scrollbar { width: 4px; height: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
@@ -70,14 +70,14 @@ body {
 }
 .scroll-hidden::-webkit-scrollbar { display: none; }
 
-/* ── Typography ─────────────────────────────────────────────────────────────── */
+/* Typography  */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 
-/* ── Video Feed (TikTok-style full-screen) ────────────────────────────────── */
+/* Video Feed (TikTok-style full-screen) ────────────────────────────────── */
 .feed-container {
   height: 100dvh;
   overflow-y: scroll;
@@ -96,7 +96,7 @@ h1, h2, h3, h4, h5, h6 {
   overflow: hidden;
 }
 
-/* ── Glass morphism card ────────────────────────────────────────────────────── */
+/* Glass morphism card ────────────────────────────────────────────────────── */
 .glass {
   background: rgba(255,255,255,0.04);
   backdrop-filter: blur(20px) saturate(1.5);
@@ -111,7 +111,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid var(--flockr-border);
 }
 
-/* ── Gradient overlays ──────────────────────────────────────────────────────── */
+/* Gradient overlays ──────────────────────────────────────────────────────── */
 .video-overlay {
   background: linear-gradient(
     to top,
@@ -130,7 +130,7 @@ h1, h2, h3, h4, h5, h6 {
   );
 }
 
-/* ── Orange accent glow ─────────────────────────────────────────────────────── */
+/* Orange accent glow ─────────────────────────────────────────────────────── */
 .glow-orange {
   box-shadow: 0 0 20px var(--flockr-orange-glow),
               0 0 60px rgba(255,92,0,0.15);
@@ -141,7 +141,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 
-/* ── Buttons ────────────────────────────────────────────────────────────────── */
+/* Buttons ────────────────────────────────────────────────────────────────── */
 .btn-primary {
   background: var(--flockr-orange);
   color: white;
@@ -188,7 +188,7 @@ h1, h2, h3, h4, h5, h6 {
   background: rgba(255,255,255,0.05);
 }
 
-/* ── Product cards ──────────────────────────────────────────────────────────── */
+/* Product cards ──────────────────────────────────────────────────────────── */
 .product-card {
   background: var(--flockr-card);
   border: 1px solid var(--flockr-border);
@@ -204,7 +204,7 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 16px 40px rgba(0,0,0,0.4);
 }
 
-/* ── Badge ──────────────────────────────────────────────────────────────────── */
+/* Badge ──────────────────────────────────────────────────────────────────── */
 .badge {
   display: inline-flex;
   align-items: center;
@@ -229,7 +229,7 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px solid rgba(0,217,126,0.25);
 }
 
-/* ── Like animation ─────────────────────────────────────────────────────────── */
+/* Like animation ─────────────────────────────────────────────────────────── */
 @keyframes heart-pop {
   0%   { transform: scale(1); }
   40%  { transform: scale(1.4); }
@@ -241,7 +241,7 @@ h1, h2, h3, h4, h5, h6 {
   animation: heart-pop 0.35s var(--ease-spring) forwards;
 }
 
-/* ── Slide-up animation ─────────────────────────────────────────────────────── */
+/* Slide-up animation ─────────────────────────────────────────────────────── */
 @keyframes slide-up {
   from { opacity: 0; transform: translateY(20px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -251,14 +251,14 @@ h1, h2, h3, h4, h5, h6 {
   animation: slide-up 0.4s var(--ease-out) forwards;
 }
 
-/* ── Fade-in ────────────────────────────────────────────────────────────────── */
+/* Fade-in ────────────────────────────────────────────────────────────────── */
 @keyframes fade-in {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
 .animate-fade-in { animation: fade-in 0.3s ease forwards; }
 
-/* ── Skeleton loading ───────────────────────────────────────────────────────── */
+/* Skeleton loading ───────────────────────────────────────────────────────── */
 @keyframes shimmer {
   0%   { background-position: -400px 0; }
   100% { background-position: 400px 0; }
@@ -276,7 +276,7 @@ h1, h2, h3, h4, h5, h6 {
   border-radius: var(--radius-md);
 }
 
-/* ── Input styles ───────────────────────────────────────────────────────────── */
+/* Input styles ───────────────────────────────────────────────────────────── */
 .input-flockr {
   background: var(--flockr-card);
   border: 1px solid var(--flockr-border);
@@ -297,7 +297,7 @@ h1, h2, h3, h4, h5, h6 {
 
 .input-flockr::placeholder { color: var(--flockr-muted); }
 
-/* ── Product tag pin (on video) ─────────────────────────────────────────────── */
+/* Product tag pin (on video) ─────────────────────────────────────────────── */
 @keyframes ping-ring {
   0%   { transform: scale(1); opacity: 0.8; }
   100% { transform: scale(2.2); opacity: 0; }
@@ -312,7 +312,7 @@ h1, h2, h3, h4, h5, h6 {
   animation: ping-ring 2s ease-out infinite;
 }
 
-/* ── Bottom sheet ───────────────────────────────────────────────────────────── */
+/* Bottom sheet ───────────────────────────────────────────────────────────── */
 @keyframes sheet-up {
   from { transform: translateY(100%); }
   to   { transform: translateY(0); }
@@ -321,7 +321,7 @@ h1, h2, h3, h4, h5, h6 {
   animation: sheet-up 0.35s var(--ease-out) forwards;
 }
 
-/* ── Progress bar ───────────────────────────────────────────────────────────── */
+/* Progress bar ───────────────────────────────────────────────────────────── */
 .progress-bar {
   height: 2px;
   background: rgba(255,255,255,0.2);
@@ -335,10 +335,10 @@ h1, h2, h3, h4, h5, h6 {
   transition: width 0.1s linear;
 }
 
-/* ── Naira symbol ───────────────────────────────────────────────────────────── */
+/* Naira symbol ───────────────────────────────────────────────────────────── */
 .naira { font-feature-settings: 'tnum'; }
 
-/* ── Verified badge ─────────────────────────────────────────────────────────── */
+/* Verified badge ─────────────────────────────────────────────────────────── */
 .verified-badge {
   display: inline-flex;
   align-items: center;
@@ -350,7 +350,7 @@ h1, h2, h3, h4, h5, h6 {
   flex-shrink: 0;
 }
 
-/* ── Tab underline ──────────────────────────────────────────────────────────── */
+/* Tab underline ──────────────────────────────────────────────────────────── */
 .tab-active {
   position: relative;
   color: var(--flockr-text);
@@ -365,7 +365,7 @@ h1, h2, h3, h4, h5, h6 {
   border-radius: 1px;
 }
 
-/* ── Noise texture overlay ──────────────────────────────────────────────────── */
+/* Noise texture overlay ──────────────────────────────────────────────────── */
 .noise::after {
   content: '';
   position: absolute;

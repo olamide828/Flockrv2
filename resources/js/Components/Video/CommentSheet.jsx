@@ -8,7 +8,10 @@ import {
 } from 'react-icons/ri'
 import Toast from '@/Components/Toast'
 import MentionText from '@/Components/Common/MentionText'
-import MentionSuggest, { detectMention, applyMention } from '@/Components/Common/MentionSuggest'
+import RingFrame from '@/Components/Story/RingFrame'
+import SharePanel from '@/Components/Share/SharePanel'
+import ConfirmModal from '@/Components/Community/ConfirmModal'
+import MentionSuggest, { detectMention, applyMention, applyMentions } from '@/Components/Common/MentionSuggest'
 import { firstChar } from '@/lib/initial'
 
 const ORANGE = '#FF6B35'
@@ -44,6 +47,9 @@ function timeAgo(d) {
 }
 
 function Avatar({ user, size = 36 }) {
+  return <RingFrame user={user} size={size}><AvatarBase user={user} size={size} /></RingFrame>
+}
+function AvatarBase({ user, size = 36 }) {
   const [err, setErr] = useState(false)
   const src = !err && user?.avatar_url
   return src
@@ -166,43 +172,66 @@ function LoadImg({ src, style, imgStyle, alt = '', eager }) {
   )
 }
 
-/** Full-black viewer: swipe sideways through every picture of ONE comment, with who posted it and when at the bottom */
-function ImageViewer({ comment, index = 0, onClose }) {
-  const urls = comment.image_urls?.length ? comment.image_urls : (comment.image_url ? [comment.image_url] : [])
-  const [i, setI] = useState(index)
-  const scroller = useRef(null)
-  useEffect(() => { const el = scroller.current; if (el) el.scrollLeft = index * el.clientWidth }, [index])
-  const onScroll = (e) => { const el = e.currentTarget; setI(Math.round(el.scrollLeft / Math.max(1, el.clientWidth))) }
-  const u = comment.user
+const imgsOf = (c) => (c.image_urls?.length ? c.image_urls : (c.image_url ? [c.image_url] : []))
+
+/**
+ * Full-black viewer.
+ *  - swipe SIDEWAYS to see the rest of one comment's pictures
+ *  - scroll UP / DOWN to jump to the next / previous comment that has pictures (without closing the viewer)
+ */
+function ImageViewer({ all, startId, index = 0, onClose }) {
+  const list = all.filter(c => imgsOf(c).length)
+  const startAt = Math.max(0, list.findIndex(c => c.id === startId))
+  const [cur, setCur] = useState(startAt)
+  const [pic, setPic] = useState({})              // commentId -> picture index (for the 1/3 counter)
+  const box = useRef(null)
+  useEffect(() => { const el = box.current?.querySelector(`[data-c="${startAt}"]`); el?.scrollIntoView({ block: 'start' }) }, [startAt])
+  const onScroll = (e) => { const h = e.currentTarget.clientHeight; if (h) setCur(Math.round(e.currentTarget.scrollTop / h)) }
+  const here = list[cur] || list[0]
+  const urlsHere = here ? imgsOf(here) : []
+  const at = here ? (pic[here.id] ?? (here.id === list[startAt]?.id ? index : 0)) : 0
+
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 3000, background: '#000', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'max(12px, env(safe-area-inset-top)) 14px 12px', background: 'linear-gradient(to bottom, rgba(0,0,0,0.7), transparent)' }}>
-        <span style={{ color: '#fff', fontSize: 13, fontWeight: 700, opacity: urls.length > 1 ? 1 : 0 }}>{i + 1} / {urls.length}</span>
-        <button onClick={onClose} aria-label="Close" style={{ width: 38, height: 38, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.16)', color: '#fff', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, lineHeight: 0 }}>
+    <div style={{ position: 'fixed', inset: 0, zIndex: 3600, background: '#000' }}>
+      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: 'max(12px, env(safe-area-inset-top)) 14px 12px', background: 'linear-gradient(to bottom, rgba(0,0,0,0.7), transparent)', pointerEvents: 'none' }}>
+        <span style={{ color: '#fff', fontSize: 13, fontWeight: 700, opacity: urlsHere.length > 1 ? 1 : 0 }}>{at + 1} / {urlsHere.length}</span>
+        <button onClick={onClose} aria-label="Close" style={{ pointerEvents: 'auto', width: 38, height: 38, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.16)', color: '#fff', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, lineHeight: 0 }}>
           <RiCloseLine size={22} style={{ display: 'block' }} />
         </button>
       </div>
 
-      <div ref={scroller} onScroll={onScroll} style={{ flex: 1, display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
-        {urls.map((src, k) => (
-          <div key={k} style={{ flex: '0 0 100%', scrollSnapAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-            <ViewerImage src={src} />
-          </div>
-        ))}
-      </div>
-
-      {urls.length > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 6, padding: '8px 0' }}>
-          {urls.map((_, k) => <span key={k} style={{ width: k === i ? 18 : 6, height: 6, borderRadius: 3, background: k === i ? '#fff' : 'rgba(255,255,255,0.3)', transition: 'all .2s' }} />)}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px max(16px, env(safe-area-inset-bottom))', background: 'linear-gradient(to top, rgba(0,0,0,0.9), #000)' }}>
-        <Avatar user={u} size={38} />
-        <div style={{ minWidth: 0 }}>
-          <p style={{ margin: 0, color: '#fff', fontSize: 14, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u?.name}</p>
-          <p style={{ margin: '1px 0 0', color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>@{u?.username} · {timeAgo(comment.created_at)}</p>
-        </div>
+      <div ref={box} onScroll={onScroll} style={{ position: 'absolute', inset: 0, overflowY: 'scroll', scrollSnapType: 'y mandatory', WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}>
+        {list.map((c, ci) => {
+          const urls = imgsOf(c)
+          const u = c.user
+          return (
+            <section key={c.id} data-c={ci} style={{ height: '100%', width: '100%', scrollSnapAlign: 'start', scrollSnapStop: 'always', position: 'relative', display: 'flex', flexDirection: 'column' }}>
+              {/* pictures of THIS comment, side by side */}
+              <div onScroll={(e) => { const w = e.currentTarget.clientWidth; if (w) { const k = Math.round(e.currentTarget.scrollLeft / w); setPic(p => (p[c.id] === k ? p : { ...p, [c.id]: k })) } }}
+                ref={el => { if (el && ci === startAt && index > 0 && !el.dataset.init) { el.dataset.init = '1'; el.scrollLeft = index * el.clientWidth } }}
+                style={{ flex: 1, minHeight: 0, display: 'flex', overflowX: urls.length > 1 ? 'scroll' : 'hidden', overflowY: 'hidden', scrollSnapType: 'x mandatory', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
+                {urls.map((src, k) => (
+                  <div key={k} style={{ flex: '0 0 100%', width: '100%', height: '100%', scrollSnapAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                    <ViewerImage src={src} />
+                  </div>
+                ))}
+              </div>
+              {urls.length > 1 && (
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 6, padding: '8px 0' }}>
+                  {urls.map((_, k) => <span key={k} style={{ width: 6, height: 6, borderRadius: '50%', background: (pic[c.id] ?? (ci === startAt ? index : 0)) === k ? '#fff' : 'rgba(255,255,255,0.3)' }} />)}
+                </div>
+              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px max(16px, env(safe-area-inset-bottom))', background: 'linear-gradient(to top, rgba(0,0,0,0.9), #000)' }}>
+                <Avatar user={u} size={38} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <p style={{ margin: 0, color: '#fff', fontSize: 14, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u?.name}</p>
+                  <p style={{ margin: '1px 0 0', color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>@{u?.username} · {timeAgo(c.created_at)}</p>
+                </div>
+                {list.length > 1 && <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 11 }}>↕ more comments</span>}
+              </div>
+            </section>
+          )
+        })}
       </div>
     </div>
   )
@@ -215,7 +244,7 @@ function ViewerImage({ src }) {
     <>
       {!ok && !bad && <div className="cs-spin" style={{ position: 'absolute', width: 34, height: 34, borderRadius: '50%', border: '3px solid rgba(255,255,255,0.15)', borderTopColor: '#fff' }} />}
       {bad && <span style={{ position: 'absolute', color: 'rgba(255,255,255,0.45)', fontSize: 13 }}>Couldn't load this picture</span>}
-      <img src={src} alt="" onLoad={() => setOk(true)} onError={() => setBad(true)} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', opacity: ok ? 1 : 0, transition: 'opacity .25s' }} />
+      <img src={src} alt="" onLoad={() => setOk(true)} onError={() => setBad(true)} style={{ maxWidth: '100%', maxHeight: '100%', display: 'block', objectFit: 'contain', opacity: ok ? 1 : 0, transition: 'opacity .25s' }} />
     </>
   )
 }
@@ -236,7 +265,7 @@ function CommentRow({ comment, isReply, onLikeResult, owner, videoOwnerId, curre
   const endPress = () => clearTimeout(pressRef.current)
 
   return (
-    <div onTouchStart={startPress} onTouchMove={movePress} onTouchEnd={endPress} onTouchCancel={endPress}
+    <div data-comment-id={comment.id} onTouchStart={startPress} onTouchMove={movePress} onTouchEnd={endPress} onTouchCancel={endPress}
       onContextMenu={(e) => { if (currentUserId) { e.preventDefault(); onMenu(comment, isReply) } }}
       style={{ display: 'flex', gap: small ? 8 : 10, opacity: comment._opt ? 0.55 : 1, WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' }}>
       <Link href={`/@${comment.user?.username}`} style={{ flexShrink: 0 }}><Avatar user={comment.user} size={small ? 28 : 36} /></Link>
@@ -311,6 +340,7 @@ export default function CommentSheet({ videoId, videoOwnerId, onClose, onCountCh
   const [menu, setMenu]         = useState(null)       // { comment, isReply }
   const [reporting, setReporting] = useState(null)
   const [viewer, setViewer]     = useState(null)
+  const [confirmDel, setConfirmDel] = useState(null)
   const [mention, setMention]   = useState(null)
   const [toast, setToast]       = useState(null)
   const inputRef = useRef(null)
@@ -325,6 +355,21 @@ export default function CommentSheet({ videoId, videoOwnerId, onClose, onCountCh
 
   useEffect(() => { load().catch(() => {}).finally(() => setLoading(false)) }, [load])
   useEffect(() => { if (replyTo) setTimeout(() => inputRef.current?.focus(), 80) }, [replyTo])
+  // Opened from a "you were tagged in a comment" notification → show that comment and flash it
+  useEffect(() => {
+    if (loading || !comments.length) return
+    const id = new URLSearchParams(window.location.search).get('comment')
+    if (!id) return
+    const parent = comments.find(c => String(c.id) === id || (c.replies ?? []).some(r => String(r.id) === id))
+    if (parent && String(parent.id) !== id) setExpanded(x => ({ ...x, [parent.id]: true }))
+    const t = setTimeout(() => {
+      const el = document.querySelector(`[data-comment-id="${id}"]`)
+      if (!el) return
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      el.animate?.([{ background: 'rgba(255,107,53,0.32)' }, { background: 'rgba(255,107,53,0.32)', offset: 0.6 }, { background: 'transparent' }], { duration: 2800 })
+    }, 350)
+    return () => clearTimeout(t)
+  }, [loading])
   const imagesRef = useRef([])
   useEffect(() => { imagesRef.current = images }, [images])
   useEffect(() => () => { imagesRef.current.forEach(i => URL.revokeObjectURL(i.url)) }, [])
@@ -522,7 +567,7 @@ export default function CommentSheet({ videoId, videoOwnerId, onClose, onCountCh
               {mention && (
                 <div style={{ marginBottom: 8 }}>
                   <MentionSuggest query={mention.query} onClose={() => setMention(null)}
-                    onPick={(u) => { setBody(b => applyMention(b, mention, u.username)); setTimeout(() => inputRef.current?.focus(), 0) }} />
+                    onPickMany={(us) => { setBody(b => applyMentions(b, mention, us.map(u => u.username))); setTimeout(() => inputRef.current?.focus(), 0) }} />
                 </div>
               )}
 
@@ -572,17 +617,35 @@ export default function CommentSheet({ videoId, videoOwnerId, onClose, onCountCh
         </div>
 
         {menu && (
-          <MiniSheet onClose={() => setMenu(null)} title={`${menuComment.user?.name ?? ''}: ${(menuComment.body || 'Picture').slice(0, 60)}`}>
+          <MiniSheet onClose={() => setMenu(null)}>
+            {/* who said what */}
+            <div style={{ display: 'flex', gap: 10, padding: '2px 18px 12px', alignItems: 'center' }}>
+              <Avatar user={menuComment.user} size={34} />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <p style={{ margin: 0, color: '#fff', fontSize: 13, fontWeight: 700 }}>{menuComment.user?.name}</p>
+                <p style={{ margin: '1px 0 0', color: 'rgba(255,255,255,0.55)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{menuComment.body || 'Picture'}</p>
+              </div>
+            </div>
+            {/* send it to people on Flockr */}
+            {me && <>
+              <p style={{ margin: 0, padding: '0 18px 6px', color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: 700, letterSpacing: 0.5 }}>SEND TO</p>
+              <SharePanel type="comment" id={menuComment.id} />
+            </>}
+            <div style={{ height: 1, background: 'rgba(255,255,255,0.06)', margin: '2px 18px 4px' }} />
             {isOwner && !menu.isReply && <MenuItem icon={RiPushpinFill} label={menuComment.is_pinned ? 'Unpin comment' : 'Pin comment'} onClick={() => { const c = menuComment; setMenu(null); handlePin(c) }} />}
             {menuComment.body && <MenuItem icon={RiFileCopyLine} label="Copy text" onClick={() => { navigator.clipboard?.writeText(menuComment.body).then(() => showToast('Copied')).catch(() => {}); setMenu(null) }} />}
             {me && menuComment.user?.id !== me.id && <MenuItem icon={RiFlagLine} label="Report comment" onClick={() => { setReporting(menuComment); setMenu(null) }} />}
-            {canDeleteMenu && <MenuItem icon={RiDeleteBinLine} danger label="Delete comment" onClick={() => { const { comment, isReply } = menu; setMenu(null); handleDelete(comment, isReply) }} />}
+            {canDeleteMenu && <MenuItem icon={RiDeleteBinLine} danger label="Delete comment" onClick={() => { setConfirmDel({ comment: menu.comment, isReply: menu.isReply }); setMenu(null) }} />}
           </MiniSheet>
+        )}
+        {confirmDel && (
+          <ConfirmModal title="Delete this comment?" message="This can't be undone." confirmLabel="Delete" cancelLabel="Cancel" danger
+            onConfirm={() => { const d = confirmDel; setConfirmDel(null); handleDelete(d.comment, d.isReply) }} onClose={() => setConfirmDel(null)} />
         )}
         {reporting && <ReportSheet onClose={() => setReporting(null)} onSubmit={submitReport} />}
       </div>
 
-      {viewer && createPortal(<ImageViewer comment={viewer.comment} index={viewer.index} onClose={() => setViewer(null)} />, document.body)}
+      {viewer && createPortal(<ImageViewer all={comments.flatMap(c => [c, ...(c.replies ?? [])])} startId={viewer.comment.id} index={viewer.index} onClose={() => setViewer(null)} />, document.body)}
 
       {toast && (
         <div style={{ position: 'absolute', bottom: 150, left: '50%', transform: 'translateX(-50%)', zIndex: 70, pointerEvents: 'none' }}>

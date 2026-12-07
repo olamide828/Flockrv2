@@ -27,7 +27,6 @@ export default function VideoSeekBar({ videoRef, enabled = true, color = '#FF6B3
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, videoRef])
 
   const engage = () => {

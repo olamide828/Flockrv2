@@ -1,4 +1,4 @@
-// Compact emoji list: "emoji keywords". Used by EmojiSheet (search + categories). No external package needed.
+
 const RAW = {
   'Smileys': `😀 grin happy smile
 😃 smile happy open

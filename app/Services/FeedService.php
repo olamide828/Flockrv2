@@ -197,6 +197,13 @@ class FeedService
             ->limit((int) ceil($slice * 0.4))
             ->get();
 
+        // Strategy H: what people are SHARING right now (shares are the strongest "this is good" signal)
+        $viral = (clone $base)->where('shares_count', '>', 0)
+            ->where('published_at', '>=', now()->subDays(10))
+            ->orderByDesc('shares_count')
+            ->limit((int) ceil($slice * 0.4))
+            ->get();
+
         // Strategy E: random exploration
         // (ORDER BY random() scans the whole table, which gets slow with a big catalogue: jump to a random id instead)
         $exploration = $this->randomSlice($base, (int) ceil($slice * 0.5));
@@ -219,6 +226,7 @@ class FeedService
             ->concat($exploration)
             ->concat($soundHot)
             ->concat($aiPicks)
+            ->concat($viral)
             ->unique('id')
             ->values();
     }
@@ -311,7 +319,7 @@ private function getAdjacentCategoryIds(array $categoryIds): array
         $qualityRaw = $video->_quality_score ?? 0;
         $quality = $qualityRaw > 0
             ? min(1.0, $qualityRaw / 100)
-            : min(1.0, ($video->likes_count + $video->saves_count * 2) / max(1, $video->views_count) * 10);
+            : min(1.0, ($video->likes_count + $video->saves_count * 2 + ($video->shares_count ?? 0) * 3) / max(1, $video->views_count) * 10);
 
         // Personalization (0–1)
         $personalization = ($isNewUser || empty($affinities))

@@ -9,7 +9,7 @@ import { GLASS, glassCircle } from './glass'
 export default function GlassHeader({ headerRef, onBack, avatar, title, subtitle, subtitleColor, onTitleClick, actions, below }) {
     return (
         <div ref={headerRef} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, padding: 'calc(env(safe-area-inset-top) + 10px) 12px 8px', display: 'flex', flexDirection: 'column', gap: 8, pointerEvents: 'none' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, pointerEvents: 'none', position: 'relative', zIndex: 3 }}>
                 <button type="button" onClick={onBack} aria-label="Back" style={{ ...glassCircle(44), pointerEvents: 'auto' }}>
                     <RiArrowLeftLine size={22} />
                 </button>
@@ -28,7 +28,7 @@ export default function GlassHeader({ headerRef, onBack, avatar, title, subtitle
                     </div>
                 ) : null}
             </div>
-            {below ? <div style={{ pointerEvents: 'auto' }}>{below}</div> : null}
+            {below ? <div style={{ pointerEvents: 'auto', position: 'relative', zIndex: 1 }}>{below}</div> : null}
         </div>
     )
 }

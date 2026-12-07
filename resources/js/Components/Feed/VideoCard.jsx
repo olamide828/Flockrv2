@@ -14,13 +14,15 @@ import {
   RiTwitterXLine, RiLink, RiRedditLine, RiInstagramLine,
   RiDownload2Line, RiFlag2Line, RiShieldCheckLine, RiSearchLine, RiChatSmile3Line, RiSparkling2Line,
   RiStarFill,
-} from 'react-icons/ri'
+  RiFullscreenLine, RiFullscreenExitLine } from 'react-icons/ri'
 import ReportVideoModal from '../../Pages/Video/ReportVideoModal'
 import CommentSheet from '../Video/CommentSheet'
+import { createPortal } from 'react-dom'
 import Toast from '@/Components/Toast'
 import VerifiedBadge from '@/Components/VerifiedBadge'
 import VideoSeekBar from '@/Components/VideoSeekBar'
 import ChirpAnalysisSheet from '@/Components/Chirp/ChirpAnalysisSheet'
+import SharePanel, { recordExternalShare } from '@/Components/Share/SharePanel'
 import { hasUserInteracted, onFirstInteraction, markInteracted } from '@/lib/videoAutoplay'
 import { wantsSound, setWantsSound, useWantsSound } from '@/lib/soundPref'
 import { useLikeAnimation, LikeAnimationOverlay } from '@/Components/LikeAnimation'
@@ -82,14 +84,16 @@ function ExpandableDescription({ text, maxLines = 2 }) {
   )
 }
 
-function ShareSheet({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProgress }) {
+function ShareSheet({ videoUrl, videoTitle, videoId, signedIn, onShared, preview, onClose, onDownload, dlState, dlProgress }) {
   const [copied, setCopied] = useState(false)
+  const countExternal = () => { if (signedIn && videoId) recordExternalShare('video', videoId, onShared) }
   const enc      = encodeURIComponent(videoUrl)
   const encTitle = encodeURIComponent(videoTitle || 'Check this out on Flockr')
   const canShare = typeof navigator !== 'undefined' && !!navigator.share
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(videoUrl).catch(() => {})
+    countExternal()
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -106,14 +110,14 @@ function ShareSheet({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProg
     { label: 'X (Twitter)',  Icon: RiTwitterXLine,       color: '#fff',    bg: 'rgba(255,255,255,0.08)', href: `https://twitter.com/intent/tweet?text=${encTitle}&url=${enc}` },
     { label: 'Reddit',       Icon: RiRedditLine,         color: '#FF4500', bg: 'rgba(255,69,0,0.12)',    href: `https://reddit.com/submit?url=${enc}&title=${encTitle}` },
     { label: 'Instagram',    Icon: RiInstagramLine,      color: '#E1306C', bg: 'rgba(225,48,108,0.12)', href: null, onClick: handleCopy },
-    ...(canShare ? [{ label: 'More', Icon: RiShareForwardLine, color: '#FF6B35', bg: 'rgba(255,107,53,0.12)', href: null, onClick: () => navigator.share({ title: videoTitle || 'Flockr', url: videoUrl }).catch(() => {}) }] : []),
+    ...(canShare ? [{ label: 'More', Icon: RiShareForwardLine, color: '#FF6B35', bg: 'rgba(255,107,53,0.12)', href: null, onClick: () => navigator.share({ title: videoTitle || 'Flockr', url: videoUrl }).then(countExternal).catch(() => {}) }] : []),
     { label: dlLabel, Icon: RiDownload2Line, color: dlColor, bg: dlBg, href: null, onClick: dlBusy ? undefined : onDownload },
   ]
 
   return (
-    <>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 49, background: 'rgba(0,0,0,0.5)' }} />
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 50, background: 'rgba(18,18,18,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.08)', animation: 'vc-slideup 0.28s cubic-bezier(0.32,0.72,0,1)' }}>
+    <Portal><>
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 3500, background: 'rgba(0,0,0,0.5)' }} />
+      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, maxWidth: 560, margin: '0 auto', zIndex: 3501, background: 'rgba(18,18,18,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.08)', animation: 'vc-slideup 0.28s cubic-bezier(0.32,0.72,0,1)', maxHeight: '88%', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 2px' }}>
           <div style={{ width: 36, height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.2)' }} />
         </div>
@@ -123,10 +127,12 @@ function ShareSheet({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProg
             <RiCloseLine size={18} />
           </button>
         </div>
+        {signedIn && videoId && <SharePanel type="video" id={videoId} onShared={onShared} preview={preview} />}
+        {signedIn && <div style={{ padding: '2px 20px 8px', color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: 700, letterSpacing: 0.5 }}>SHARE TO</div>}
         <div style={{ display: 'flex', gap: 20, padding: '0 20px 24px', overflowX: 'auto', scrollbarWidth: 'none' }}>
           {opts.map(o => (
             <button key={o.label}
-              onClick={() => { if (o.onClick) { o.onClick(); return } if (o.href) window.open(o.href, '_blank', 'noopener,noreferrer') }}
+              onClick={() => { if (o.onClick) { o.onClick(); return } if (o.href) { countExternal(); window.open(o.href, '_blank', 'noopener,noreferrer') } }}
               disabled={o.label === dlLabel && dlBusy}
               style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: (o.label === dlLabel && dlBusy) ? 'default' : 'pointer', flexShrink: 0, opacity: (o.label === dlLabel && dlBusy) ? 0.6 : 1 }}>
               <div style={{ width: 56, height: 56, borderRadius: 16, background: o.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${o.color}22` }}>
@@ -147,7 +153,7 @@ function ShareSheet({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProg
           </button>
         </div>
       </div>
-    </>
+    </></Portal>
   )
 }
 
@@ -223,6 +229,7 @@ function useVideoDownload(video) {
 }
 
 export default function VideoCard({ video, isActive }) {
+  const [immersive, setImmersive] = useState(false)
   const { auth }        = usePage().props
   const videoRef        = useRef(null)
   const watchStartRef   = useRef(null)
@@ -248,6 +255,7 @@ export default function VideoCard({ video, isActive }) {
   const [likesCount,    setLikesCount]    = useState(Number(video.likes_count ?? 0))
   const [saved,         setSaved]         = useState(video.is_saved ?? false)
   const [savesCount,    setSavesCount]    = useState(Number(video.saves_count ?? 0))
+  const [sharesCount,   setSharesCount]   = useState(Number(video.shares_count ?? 0))
   const [followed,      setFollowed]      = useState(video.is_following ?? false)
   const [commentsCount, setCommentsCount] = useState(Number(video.comments_count ?? 0))
   const [showComments,  setShowComments]  = useState(false)
@@ -475,12 +483,12 @@ export default function VideoCard({ video, isActive }) {
 
       {showShare && (
         <>
-        <ShareSheet videoUrl={videoUrl} videoTitle={video.title} onClose={() => setShowShare(false)} onDownload={download} dlState={dlState} dlProgress={dlProgress} />
+        <ShareSheet videoUrl={videoUrl} videoTitle={video.title} videoId={video.ulid ?? video.id} signedIn={!!auth?.user} preview={{ thumbnail: video.thumbnail_url_full ?? video.thumbnail_url, title: video.title, owner: video.user }} onShared={(n) => setSharesCount(c => (n != null ? Number(n) : c + 1))} onClose={() => setShowShare(false)} onDownload={download} dlState={dlState} dlProgress={dlProgress} />
         </>
       )}
       {showPhotoDl && <PhotoDownloadSheet video={video} onClose={() => setShowPhotoDl(false)} />}
       {showMoreSheet && (
-        <MoreSheet onClose={() => setShowMoreSheet(false)} onReport={() => setShowReportVideo(true)} videoRef={videoRef} videoUlid={video.ulid} />
+        <MoreSheet onClose={() => setShowMoreSheet(false)} onReport={() => setShowReportVideo(true)} videoRef={videoRef} videoUlid={video.ulid} onImmersive={() => setImmersive(true)} />
       )}
       {showReportVideo && <ReportVideoModal video={video} onClose={() => setShowReportVideo(false)} />}
 
@@ -522,10 +530,10 @@ export default function VideoCard({ video, isActive }) {
 
       <TextOverlays overlays={video.text_overlays} videoSize={videoSize} />
 
-      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.1) 45%, transparent 70%)', pointerEvents: 'none' }} />
-      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 80, background: 'linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, transparent 100%)', pointerEvents: 'none' }} />
+      <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.1) 45%, transparent 70%)', pointerEvents: 'none' }} />
+      <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 80, background: 'linear-gradient(to bottom, rgba(0,0,0,0.4) 0%, transparent 100%)', pointerEvents: 'none' }} />
 
-      <div style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', gap: 8 }} onClick={e => e.stopPropagation()}>
+      <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', gap: 8 }} onClick={e => e.stopPropagation()}>
         <Link
     href="/explore"
     prefetch="mount"
@@ -572,11 +580,17 @@ export default function VideoCard({ video, isActive }) {
         onSeekEnd={() => { window._seekTimer = setTimeout(() => { isSeeking.current = false }, 1500) }}
       />
 
-      <div style={{ position: 'absolute', right: 10, bottom: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'clamp(8px, 2dvh, 14px)', zIndex: 30 }} onClick={e => e.stopPropagation()}>
+      <style>{`.vc-ui{transition:opacity .25s ease}.vc-hide{opacity:0!important;pointer-events:none!important}`}</style>
+      {immersive && (
+        <button onClick={e => { e.stopPropagation(); setImmersive(false) }} aria-label="Show buttons" style={{ position: 'absolute', top: 'calc(14px + env(safe-area-inset-top, 0px))', right: 12, zIndex: 31, width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(8px)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: 0.6 }}>
+          <RiFullscreenExitLine size={18} />
+        </button>
+      )}
+      <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', right: 10, bottom: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'clamp(8px, 2dvh, 14px)', zIndex: 30 }} onClick={e => e.stopPropagation()}>
         <div style={{ position: 'relative', marginBottom: 0 }}>
           <Link href={video.user?.username ? `/@${video.user.username}` : '#'} onClick={e => e.stopPropagation()}>
             <div style={{ width: 46, height: 46, borderRadius: '50%', overflow: 'hidden', border: '2.5px solid #fff', background: '#222' }}>
-              <Avatar src={video.user?.avatar_url} name={video.user?.name} size={46} style={{ border: 'none' }} />
+              <Avatar userId={video.user?.id} user={video.user} src={video.user?.avatar_url} name={video.user?.name} size={46} style={{ border: 'none' }} />
             </div>
           </Link>
         </div>
@@ -589,7 +603,7 @@ export default function VideoCard({ video, isActive }) {
         <SideBtn onClick={handleSave} label={fmt(savesCount)}>
           {saved ? <RiBookmarkFill size={28} color="#fbbf24" /> : <RiBookmarkLine size={28} color="#fff" />}
         </SideBtn>
-        <SideBtn onClick={() => { setShowShare(s => !s); setShowComments(false); setShowProducts(false) }} label="Share">
+        <SideBtn onClick={() => { setShowShare(s => !s); setShowComments(false); setShowProducts(false) }} label={sharesCount > 0 ? fmt(sharesCount) : 'Share'}>
           <RiShareForwardLine size={28} color={showShare ? '#ff5c00' : '#fff'} />
         </SideBtn>
         <SideBtn onClick={() => setChirpMode('ask')} label="Ask Chirp">
@@ -613,7 +627,7 @@ export default function VideoCard({ video, isActive }) {
         </div>
       </div>
 
-      <div style={{ position: 'absolute', bottom: 16, left: 14, right: 72, zIndex: 10 }} onClick={e => e.stopPropagation()}>
+      <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', bottom: 16, left: 14, right: 72, zIndex: 10 }} onClick={e => e.stopPropagation()}>
         <button
           onClick={() => setChirpMode('style')}
           style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6, padding: '5px 14px', background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 999, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', width: 'fit-content' }}>
@@ -663,7 +677,7 @@ export default function VideoCard({ video, isActive }) {
       </div>
 
       {showComments && (
-        <CommentSheet videoId={video.ulid} videoOwnerId={video.user_id} onClose={() => setShowComments(false)} onCountChange={(delta) => setCommentsCount(c => Math.max(0, c + delta))} />
+        <Portal><div style={sheetCol}><CommentSheet videoId={video.ulid} videoOwnerId={video.user_id} onClose={() => setShowComments(false)} onCountChange={(delta) => setCommentsCount(c => Math.max(0, c + delta))} /></div></Portal>
       )}
 
       {showProducts && hasProducts && (
@@ -702,15 +716,20 @@ export default function VideoCard({ video, isActive }) {
   )
 }
 
-function MoreSheet({ onClose, onReport, videoRef, videoUlid }) {
+// Sheets open on document.body so they sit ABOVE the app's bottom navigation.
+function Portal({ children }) { return typeof document === 'undefined' ? null : createPortal(children, document.body) }
+const SHEET_Z = 3500
+const sheetCol = { position: 'fixed', top: 0, bottom: 0, left: '50%', transform: 'translateX(-50%)', width: 'min(100%, 560px)', zIndex: SHEET_Z }
+
+function MoreSheet({ onClose, onReport, videoRef, videoUlid, onImmersive }) {
   const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2]
   const [currentSpeed, setCurrentSpeed] = useState(videoRef.current?.playbackRate ?? 1)
   const setSpeed = (s) => { if (videoRef.current) videoRef.current.playbackRate = s; setCurrentSpeed(s) }
 
   return (
-    <>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 49, background: 'rgba(0,0,0,0.5)' }} />
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 50, background: 'rgba(18,18,18,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.08)', animation: 'vc-slideup 0.28s cubic-bezier(0.32,0.72,0,1)' }}>
+    <Portal><>
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 3500, background: 'rgba(0,0,0,0.5)' }} />
+      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, maxWidth: 560, margin: '0 auto', zIndex: 3501, background: 'rgba(18,18,18,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.08)', animation: 'vc-slideup 0.28s cubic-bezier(0.32,0.72,0,1)' }}>
         <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 2px' }}>
           <div style={{ width: 36, height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.2)' }} />
         </div>
@@ -732,6 +751,11 @@ function MoreSheet({ onClose, onReport, videoRef, videoUlid }) {
           </div>
         </div>
         <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', padding: '4px 0' }}>
+          {onImmersive && (
+            <button onClick={() => { onClose(); onImmersive() }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '14px 16px', background: 'none', border: 'none', cursor: 'pointer', color: '#fff', fontSize: 14, fontWeight: 600 }}>
+              <RiFullscreenLine size={18} /> Full screen (hide buttons)
+            </button>
+          )}
           <button onClick={() => { onClose(); onReport(); }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '14px 16px', background: 'none', border: 'none', cursor: 'pointer', color: '#EF4444', fontSize: 14, fontWeight: 600 }}>
             <RiFlag2Line size={18} /> Report video
           </button>
@@ -740,15 +764,15 @@ function MoreSheet({ onClose, onReport, videoRef, videoUlid }) {
           </button>
         </div>
       </div>
-    </>
+    </></Portal>
   )
 }
 
 function BottomSheet({ onClose, title, height, maxHeight, children }) {
   return (
-    <>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 39, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)' }} />
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height, maxHeight, background: 'rgba(14,14,14,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.09)', zIndex: 40, display: 'flex', flexDirection: 'column', animation: 'vc-slideup 0.28s cubic-bezier(0.32,0.72,0,1)' }}>
+    <Portal><>
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 3500, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)' }} />
+      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, maxWidth: 560, margin: '0 auto', height, maxHeight, background: 'rgba(14,14,14,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.09)', zIndex: 3501, display: 'flex', flexDirection: 'column', animation: 'vc-slideup 0.28s cubic-bezier(0.32,0.72,0,1)' }}>
         <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 2px', flexShrink: 0 }}>
           <div style={{ width: 36, height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.2)' }} />
         </div>
@@ -760,6 +784,6 @@ function BottomSheet({ onClose, title, height, maxHeight, children }) {
         </div>
         {children}
       </div>
-    </>
+    </></Portal>
   )
 }

@@ -59,6 +59,7 @@ export default function PostCard({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [showShare, setShowShare] = useState(false)
+  const [sharesCount, setSharesCount] = useState(Number(post.shares_count ?? 0))
   const [showViewers, setShowViewers] = useState(false)
   const [showInfoTip, setShowInfoTip] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -136,7 +137,7 @@ export default function PostCard({
   return (
     <div ref={cardRef} onClick={() => router.visit(`/community/posts/${post.id}`)}
       style={{ display:'flex', gap:12, padding:'14px 16px', borderBottom:'1px solid rgba(255,255,255,0.06)', cursor:'pointer' }}>
-      {showShare && <PostShareSheet post={post} onClose={() => setShowShare(false)} />}
+      {showShare && <PostShareSheet post={post} onClose={() => setShowShare(false)} onShared={(n) => setSharesCount(c => (n != null ? Number(n) : c + 1))} />}
       {showViewers && <PostViewersSheet postId={post.id} onClose={() => setShowViewers(false)} />}
       {menuOpen && (
         <PostMoreSheet
@@ -235,7 +236,7 @@ export default function PostCard({
 
           <button onClick={handleShareClick} title="Share"
             style={{ display:'flex', alignItems:'center', gap:6, background:'none', border:'none', cursor:'pointer', padding:'8px', borderRadius:999, color:'rgba(255,255,255,0.45)', fontSize:13, fontWeight:500 }}>
-            <RiShareForwardLine size={19} />
+            <RiShareForwardLine size={19} />{sharesCount > 0 && <span>{sharesCount}</span>}
           </button>
 
           <button onClick={handleSaveClick} title={saved ? 'Remove from saved' : 'Save post'} aria-label={saved ? 'Remove from saved' : 'Save post'}

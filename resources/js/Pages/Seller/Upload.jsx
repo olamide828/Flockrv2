@@ -1,5 +1,6 @@
 import { Head, router, usePage } from '@inertiajs/react'
 import HashtagInput from '@/Components/HashtagInput'
+import useMentionPicker from '@/Components/Common/useMentionPicker'
 import axios from 'axios'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -86,6 +87,8 @@ export default function Upload({ products: initialProducts = [] }) {
     // Details
     const [title, setTitle] = useState('')
     const [description, setDescription] = useState('')
+    const descRef = useRef(null)
+    const mp = useMentionPicker(description, setDescription, descRef)
     const [hashtags, setHashtags] = useState('')
 
     // Upload
@@ -719,7 +722,8 @@ export default function Upload({ products: initialProducts = [] }) {
                             </SCard>
 
                             <SCard title="Description">
-                                <textarea value={description} onChange={e => setDescription(e.target.value)} placeholder="Tell people what your video is about…" maxLength={1000} rows={4} style={{ ...S.inp, resize: 'none', lineHeight: 1.6 }} />
+                                {mp.sheet}
+                                <textarea ref={descRef} value={description} onChange={e => { setDescription(e.target.value); mp.check(e.target) }} onClick={e => mp.check(e.target)} placeholder="Tell people what your video is about…" maxLength={1000} rows={4} style={{ ...S.inp, resize: 'none', lineHeight: 1.6 }} />
                                 <CHint n={description.length} max={1000} />
                             </SCard>
 

@@ -1,4 +1,4 @@
-import { RiImageFill, RiVideoFill } from 'react-icons/ri'
+import { RiImageFill, RiVideoFill, RiMicFill, RiShareForwardFill } from 'react-icons/ri'
 
 const icon = { display: 'block', flexShrink: 0 }
 // ONE inline-flex row: the icon and the label always sit side by side on a single line, whatever the parent's layout is
@@ -26,6 +26,13 @@ export default function lastPreview(conv, myId) {
     const prefix = m.sender_id === myId ? 'You: ' : ''
     if (m.is_deleted) return <>{prefix}<i>This message was deleted</i></>
 
+    if (m.media_type === 'audio') {
+        const d = Math.round(Number(m.audio_duration) || 0)
+        return row(<>{prefix && <span style={{ flexShrink: 0 }}>{prefix.trim()}</span>}<RiMicFill size={14} style={icon} />{txt(d ? `Voice message ${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}` : 'Voice message')}</>)
+    }
+    if (m.shared_type) {
+        return row(<>{prefix && <span style={{ flexShrink: 0 }}>{prefix.trim()}</span>}<RiShareForwardFill size={14} style={icon} />{txt((m.shared_type === 'story_reply' || (m.shared_type === 'story' && m.body)) ? 'Replied to a story' : `Shared ${({ video: 'a video', post: 'a post', product: 'a product', profile: 'a profile', room: 'a room', sound: 'a sound', comment: 'a comment', story: 'a story' })[m.shared_type] ?? 'something'}`)}</>)
+    }
     const hasMedia = !!(m.media_type || m.media_url || m.media_path)
     if (hasMedia) {
         const isVideo = m.media_type === 'video'

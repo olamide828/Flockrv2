@@ -25,13 +25,13 @@ export function toggleMyReaction(reactions = [], myId, emoji) {
 }
 
 /** Small pills under a bubble, e.g. 👍 2  ❤️ */
-export function ReactionChips({ reactions, myId, mine, onToggle }) {
+export function ReactionChips({ reactions, myId, mine, onToggle, onOpen }) {
     const groups = groupReactions(reactions, myId)
     if (!groups.length) return null
     return (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: -6, justifyContent: mine ? 'flex-end' : 'flex-start', position: 'relative', zIndex: 1 }}>
             {groups.map(g => (
-                <button key={g.emoji} type="button" onClick={(e) => { e.stopPropagation(); onToggle?.(g.emoji) }}
+                <button key={g.emoji} type="button" onClick={(e) => { e.stopPropagation(); if (onOpen) onOpen(); else onToggle?.(g.emoji) }}
                     onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 4, height: 22, padding: '0 7px', borderRadius: 999, cursor: 'pointer', lineHeight: 1, fontSize: 12, color: '#fff',
                         background: g.mine ? 'rgba(255,107,53,0.30)' : 'rgba(30,30,32,0.85)', border: g.mine ? '1px solid rgba(255,140,90,0.7)' : '1px solid rgba(255,255,255,0.14)',
@@ -127,4 +127,46 @@ export default function MessageActionMenu({ msg, rect, mine, myReaction, canRepl
         </div>,
         document.body
     )
+}
+
+
+/**
+ * Bottom sheet opened by tapping a reaction chip (tapping never removes it by accident any more).
+ *  • DM  (people = {id: name}): each reaction with who picked it.
+ *  • Room (anonymous): only the emojis, most-picked first with their counts — no user info.
+ * Your own reaction can be removed from here.
+ */
+export function ReactionSheet({ reactions = [], myId, anonymous = false, people = {}, onRemoveMine, onClose }) {
+    const groups = groupReactions(reactions, myId)
+    const mine = reactions.find(r => r.user_id === myId)
+    return createPortal(
+        <>
+            <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 5200, background: 'rgba(0,0,0,0.55)' }} />
+            <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 5201, maxWidth: 480, margin: '0 auto', background: '#141414', borderRadius: '22px 22px 0 0', border: '1px solid rgba(255,255,255,0.08)', padding: '10px 16px calc(18px + env(safe-area-inset-bottom,0px))', maxHeight: '70vh', overflowY: 'auto', animation: 'rxUp .25s cubic-bezier(.32,.72,0,1)' }}>
+                <div style={{ width: 36, height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.2)', margin: '0 auto 12px' }} />
+                <div style={{ color: '#fff', fontWeight: 800, fontSize: 15, marginBottom: 10 }}>Reactions · {reactions.length}</div>
+                {anonymous ? (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        {groups.map(g => (
+                            <div key={g.emoji} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderRadius: 999, background: g.mine ? 'rgba(255,107,53,0.2)' : 'rgba(255,255,255,0.07)', border: g.mine ? '1px solid rgba(255,140,90,0.6)' : '1px solid rgba(255,255,255,0.1)' }}>
+                                <span style={{ fontSize: 22 }}>{g.emoji}</span><span style={{ color: '#fff', fontWeight: 800, fontSize: 14 }}>{g.count}</span>
+                            </div>
+                        ))}
+                    </div>
+                ) : (
+                    reactions.map((r, i) => (
+                        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 2px', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+                            <span style={{ fontSize: 24 }}>{r.emoji}</span>
+                            <span style={{ flex: 1, color: '#fff', fontSize: 14, fontWeight: 600 }}>{r.user_id === myId ? 'You' : (people[r.user_id] ?? 'Them')}</span>
+                        </div>
+                    ))
+                )}
+                {mine && (
+                    <button type="button" onClick={() => { onRemoveMine?.(mine.emoji); onClose() }} style={{ marginTop: 14, width: '100%', padding: '12px', borderRadius: 14, border: '1px solid rgba(255,255,255,0.12)', background: 'rgba(255,255,255,0.06)', color: '#fff', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>
+                        Remove my {mine.emoji}
+                    </button>
+                )}
+                <style>{`@keyframes rxUp{from{transform:translateY(100%)}to{transform:none}}`}</style>
+            </div>
+        </>, document.body)
 }

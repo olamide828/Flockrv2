@@ -26,7 +26,7 @@ import {
 } from 'react-icons/ri';
 import VerifiedBadge from '@/Components/VerifiedBadge';
 
-// ── Empty cart mascot — small idle animation instead of a static icon ──────
+
 function EmptyCartMascot() {
     return (
         <div style={{ position: 'relative', width: 96, height: 96, margin: '0 auto' }}>
@@ -198,7 +198,7 @@ export default function CartIndex({ cartItems: initialItems = [], addresses: ini
                         </div>
                     ))}
 
-                    {/* Order summary (static — courier is chosen in modal) */}
+                    {/* Order summary (static , courier is chosen in modal) */}
                     {!isEmpty && (
                         <div style={{ background: '#111', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 20, padding: '18px 20px', marginTop: 8 }}>
                             <h3 style={{ margin: '0 0 14px', fontSize: 15, fontWeight: 700 }}>Order Summary</h3>

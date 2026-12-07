@@ -220,44 +220,90 @@ class VideoController extends Controller
         ->limit(10)
         ->get();
 
-    // Opened from the Saved / Liked / Viewed tab (?from=saved|liked|viewed): keep playing through THAT list,
-    // starting right after this video, instead of falling back to the creator's other videos.
+    // Playlists. Opened from Saved / Liked / Viewed (?from=saved|liked|viewed), from someone's profile (?from=profile),
+    // or from a chat (?from=chat&c=ID): the page keeps playing THAT list. Videos above the current one are the
+    // earlier items of the list, videos below are the later ones, and the page opens on the one you tapped.
     $playlist = null;
     $from = request()->query('from');
+    $orderIds = null;
+    $sharedByMain = null;
+    $sharedBy     = [];
+
     if (Auth::check() && in_array($from, ['saved', 'liked', 'viewed'], true)) {
         $uid = Auth::id();
-        $ids = match ($from) {
-            'saved'  => \DB::table('video_saves')->where('user_id', $uid)->orderByDesc('created_at')->limit(100)->pluck('video_id'),
-            'liked'  => \DB::table('video_likes')->where('user_id', $uid)->orderByDesc('created_at')->limit(100)->pluck('video_id'),
-            'viewed' => \App\Models\VideoView::where('user_id', $uid)->latest()->limit(300)->pluck('video_id')->unique()->take(100)->values(),
+        $orderIds = match ($from) {
+            'saved'  => \DB::table('video_saves')->where('user_id', $uid)->orderByDesc('created_at')->limit(150)->pluck('video_id'),
+            'liked'  => \DB::table('video_likes')->where('user_id', $uid)->orderByDesc('created_at')->limit(150)->pluck('video_id'),
+            'viewed' => \App\Models\VideoView::where('user_id', $uid)->latest()->limit(400)->pluck('video_id')->unique()->take(150)->values(),
         };
-        $ids   = $ids->values();
-        $pos   = $ids->search($video->id);
-        $after = $pos === false ? $ids : $ids->slice($pos + 1)->merge($ids->slice(0, $pos));   // after this one, then wrap round to the start
-        $after = $after->reject(fn ($id) => (int) $id === (int) $video->id)->values();
+        $playlist = $from;
+    } elseif ($from === 'profile') {
+        // the creator's own videos, newest first, exactly like their profile grid
+        $orderIds = Video::active()->where('user_id', $video->user_id)->latest()->limit(200)->pluck('id');
+        $playlist = 'profile';
+    } elseif (Auth::check() && $from === 'chat' && request()->query('c')) {
+        $convId = (int) request()->query('c');
+        $mine = \DB::table('conversation_user')->where('conversation_id', $convId)->where('user_id', Auth::id())->first();
+        if ($mine) {
+            $rows = \DB::table('messages')
+                ->join('users', 'users.id', '=', 'messages.sender_id')
+                ->where('messages.conversation_id', $convId)->where('messages.shared_type', 'video')
+                ->where('messages.is_deleted', false)
+                ->when($mine->cleared_at, fn ($q) => $q->where('messages.created_at', '>', $mine->cleared_at))
+                ->orderBy('messages.id')
+                ->get(['messages.shared_id as video_id', 'messages.id as message_id', 'messages.created_at as at', 'users.id as uid', 'users.name', 'users.username', 'users.avatar']);
 
-        if ($after->isNotEmpty()) {
-            $order = $after->flip();
-            $sellerVideos = Video::active()->whereIn('id', $after)
-                ->with([
-                    'user:id,name,username,avatar,is_verified,location',
-                    'products' => fn($q) => $q->where('status', 'active')->with('seller:id,name,username'),
-                ])
-                ->withCount(['allComments'])->get()
-                ->sortBy(fn ($v) => $order[$v->id] ?? PHP_INT_MAX)->values();
-            $playlist = $from;
+            $info = fn ($r) => ['id' => $r->uid, 'name' => $r->name, 'username' => $r->username, 'avatar_url' => \App\Models\User::find($r->uid)?->avatar_url, 'at' => $r->at, 'is_me' => (int) $r->uid === Auth::id()];
+            $latestPerVideo = $rows->groupBy('video_id')->map(fn ($g) => $g->last());
+            $orderIds = $rows->pluck('video_id')->unique()->values();
+            if (isset($latestPerVideo[$video->id])) $sharedByMain = $info($latestPerVideo[$video->id]);
+            foreach ($latestPerVideo as $vid => $r) { $sharedBy[(int) $vid] = $info($r); }
+            $playlist = 'chat';
         }
     }
+
+    $initialBefore = [];
+    if ($orderIds !== null) {
+        $orderIds = $orderIds->values();
+        $pos = $orderIds->search($video->id);
+        if ($pos === false) { $beforeIds = collect(); $afterIds = $orderIds->take(40); }
+        else { $beforeIds = $orderIds->slice(max(0, $pos - 30), min(30, $pos))->values(); $afterIds = $orderIds->slice($pos + 1, 60)->values(); }
+
+        $load = function ($ids) use ($sharedBy) {
+            if ($ids->isEmpty()) return [];
+            $pos = $ids->flip();
+            $vids = Video::active()->whereIn('id', $ids)
+                ->with(['user:id,name,username,avatar,is_verified,location', 'products' => fn ($q) => $q->where('status', 'active')->with('seller:id,name,username')])
+                ->withCount(['allComments'])->get()
+                ->sortBy(fn ($v) => $pos[$v->id] ?? PHP_INT_MAX)->values();
+            return array_map(function ($arr) use ($vids, $sharedBy) {
+                return $arr;
+            }, $this->serializeVideos($vids));
+        };
+        $tag = function (array $list) use ($sharedBy) {
+            return array_map(function ($v) use ($sharedBy) {
+                $vid = $v['id'] ?? null;
+                return $vid && isset($sharedBy[(int) $vid]) ? array_merge($v, ['shared_by' => $sharedBy[(int) $vid]]) : $v;
+            }, $list);
+        };
+        $initialBefore = $tag($load($beforeIds));
+        $sellerVideos  = collect($tag($load($afterIds)));
+        // $sellerVideos below is already serialised; mark so we don't serialise twice
+        $alreadySerialized = true;
+    }
+
+    $serialized = !empty($alreadySerialized) ? $sellerVideos->values()->all() : $this->serializeVideos($sellerVideos);
 
     return Inertia::render('Video/Show', [
         'playlist'            => $playlist,
         'video' => array_merge($video->toArray(), [
             'comments_count' => $video->all_comments_count ?? 0,
-        ]),
+        ], $sharedByMain ? ['shared_by' => $sharedByMain] : []),
         'isLiked'             => $isLiked,
         'isSaved'             => $isSaved,
         'isFollowing'         => $isFollowing,
-        'initialSellerVideos' => $this->serializeVideos($sellerVideos),
+        'initialSellerVideos' => $serialized,
+        'initialBefore'       => $initialBefore,
     ]);
 }
 

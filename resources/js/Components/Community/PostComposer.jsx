@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import useMentionPicker from '@/Components/Common/useMentionPicker'
 import axios from 'axios'
 import { RiCloseLine, RiImage2Line, RiBarChartHorizontalLine, RiAddLine } from 'react-icons/ri'
 import Av from './Av'
@@ -16,6 +17,7 @@ export default function PostComposer({ auth, onClose, onPosted, showToast }) {
   const [pollHours, setPollHours] = useState(24)
   const [pollMultiple, setPollMultiple] = useState(false)
   const textRef = useRef(null)
+  const mp = useMentionPicker(content, setContent, textRef)
   const fileRef = useRef(null)
 
   useEffect(() => { setTimeout(() => textRef.current?.focus(), 100) }, [])
@@ -121,12 +123,14 @@ export default function PostComposer({ auth, onClose, onPosted, showToast }) {
             <textarea
               ref={textRef}
               value={content}
-              onChange={e => setContent(e.target.value)}
+              onChange={e => { setContent(e.target.value); mp.check(e.target) }}
+              onClick={e => mp.check(e.target)}
               placeholder="What's the latest? Share a product drop, update or story with your community..."
               maxLength={2000}
               rows={5}
               style={{ width:'100%', background:'none', border:'none', outline:'none', color:'rgba(255,255,255,0.92)', fontSize:17, lineHeight:1.6, resize:'none', boxSizing:'border-box', fontFamily:'"DM Sans", sans-serif', letterSpacing:'-0.1px' }}
             />
+            {mp.sheet}
             {content.length > 1800 && (
               <p style={{ color: content.length >= 2000 ? '#EF4444' : 'rgba(255,255,255,0.3)', fontSize:11, margin:'4px 0 0', textAlign:'right' }}>{2000 - content.length}</p>
             )}

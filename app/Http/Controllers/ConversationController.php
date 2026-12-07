@@ -18,7 +18,7 @@ use Inertia\Response;
 
 class ConversationController extends Controller
 {
-    private const PARTICIPANT_FIELDS = 'id,name,username,avatar,last_seen_at';
+    private const PARTICIPANT_FIELDS = 'id,name,username,avatar,last_seen_at,bio,followers_count,following_count';
     private const SENDER_FIELDS = 'id,name,username,avatar,last_seen_at';
 
     public function index()
@@ -57,13 +57,21 @@ class ConversationController extends Controller
         $wallpaperIds = DB::table('conversation_user')->whereIn('conversation_id', $convIds)->whereNotNull('chat_wallpaper_id')->pluck('chat_wallpaper_id')->unique();
         $wallpapers = ChatWallpaper::whereIn('id', $wallpaperIds)->get()->keyBy('id');
 
-        $mapped = $allConvs->map(function ($conv) use ($blockedIds, $blockedByIds, $whoFollowsMe, $whoIFollow, $sentByMeIds, $sentByOtherIds, $dismissedIds, $storage, $wallpapers, $user, $mySentCounts) {
-            $conv->participants->each(function ($p) use ($blockedIds, $blockedByIds, $whoFollowsMe, $whoIFollow, $storage, $wallpapers) {
+        $myPivots = DB::table('conversation_user')->where('user_id', $user->id)->get(array_merge(['conversation_id', 'archived_at', 'cleared_at'], \Illuminate\Support\Facades\Schema::hasColumn('conversation_user', 'pinned_at') ? ['pinned_at'] : []))->keyBy('conversation_id');
+
+        $bubbleMap = \Illuminate\Support\Facades\Schema::hasColumn('conversation_user', 'bubble_style')
+            ? DB::table('conversation_user')->whereIn('conversation_id', $convIds)->whereNotNull('bubble_style')->get(['conversation_id', 'user_id', 'bubble_style'])
+                ->mapWithKeys(fn($r) => [$r->conversation_id . ':' . $r->user_id => $r->bubble_style])->all()
+            : [];
+
+        $mapped = $allConvs->map(function ($conv) use ($bubbleMap, $myPivots, $blockedIds, $blockedByIds, $whoFollowsMe, $whoIFollow, $sentByMeIds, $sentByOtherIds, $dismissedIds, $storage, $wallpapers, $user, $mySentCounts) {
+            $conv->participants->each(function ($p) use ($bubbleMap, $conv, $blockedIds, $blockedByIds, $whoFollowsMe, $whoIFollow, $storage, $wallpapers) {
                 $p->setAttribute('is_blocked_by_me', in_array($p->id, $blockedIds));
                 $p->setAttribute('has_blocked_me', in_array($p->id, $blockedByIds));
                 $p->setAttribute('follows_me', in_array($p->id, $whoFollowsMe));
                 $p->setAttribute('i_follow_them', in_array($p->id, $whoIFollow));
                 $p->setAttribute('conversation_chat_theme', $p->pivot->chat_theme ?? 'off');
+                $p->setAttribute('conversation_bubble_style', $bubbleMap[$conv->id . ':' . $p->id] ?? 'classic');
                 $wallpaperId = $p->pivot->chat_wallpaper_id;
                 $wallpaper = $wallpaperId ? $wallpapers->get($wallpaperId) : null;
                 $p->setAttribute('conversation_wallpaper_url', $wallpaper ? $storage->url($wallpaper->image_path) : null);
@@ -89,11 +97,17 @@ class ConversationController extends Controller
             $conv->setAttribute('is_pending_request', $isPendingRequestForMe);
             $conv->setAttribute('request_dismissed', in_array($conv->id, $dismissedIds));
             $conv->setAttribute('is_support', $conv->participants->contains(fn($p) => $p->is_flockr_support));
+            $mine = $myPivots[$conv->id] ?? null;
+            $conv->setAttribute('is_archived', (bool) ($mine?->archived_at));
+            $conv->setAttribute('pinned_at', $mine->pinned_at ?? null);
+            $conv->setAttribute('is_pinned', !empty($mine->pinned_at ?? null));
+            // "Delete chat" hides it for ME until a newer message arrives
+            $conv->setAttribute('is_cleared', (bool) ($mine?->cleared_at && (!$conv->lastMessage || $conv->lastMessage->created_at <= \Illuminate\Support\Carbon::parse($mine->cleared_at))));
             return $conv;
         });
 
-        $conversations = $mapped->reject(fn($c) => $c->is_pending_request)
-            ->sortByDesc(fn($c) => $c->is_support ? 1 : 0)
+        $conversations = $mapped->reject(fn($c) => $c->is_pending_request || $c->is_cleared)
+            ->sortByDesc(fn($c) => $c->is_support ? 2 : ($c->is_pinned ? 1 : 0))
             ->values();
 
         // The Inbox polls this URL for fresh flags (e.g. "they followed back") and wants JSON, not the page
@@ -163,7 +177,10 @@ class ConversationController extends Controller
             return response()->json(['message' => 'Unauthorized.'], 403);
         }
 
+        $clearedAt = DB::table('conversation_user')->where('conversation_id', $conversation->id)->where('user_id', Auth::id())->value('cleared_at');
+
         $messages = $conversation->messages()
+            ->when($clearedAt, fn ($q) => $q->where('created_at', '>', $clearedAt))
             ->with('sender:' . self::SENDER_FIELDS, 'replyTo:id,body,sender_id,media_type', 'replyTo.sender:id,name')
             ->orderBy('created_at', 'asc')
             ->get();
@@ -258,19 +275,31 @@ class ConversationController extends Controller
         $request->validate([
     'body'        => 'nullable|string|max:1000',
     'media'       => 'nullable|file|mimes:jpg,jpeg,png,webp,mp4,mov|max:20480',
+    'voice'       => 'nullable|file|max:10240',
+    'audio_duration' => 'nullable|integer|min:0|max:900',
     'reply_to_id' => 'nullable|integer|exists:messages,id',
     'client_id'   => 'nullable|string|max:64',
 ]);
 
         $bodyText = trim((string) $request->input('body', ''));
 
-        if ($bodyText === '' && !$request->hasFile('media')) {
+        if ($bodyText === '' && !$request->hasFile('media') && !$request->hasFile('voice')) {
             return response()->json(['message' => 'Message cannot be empty.'], 422);
         }
 
         $mediaPath = null;
         $mediaType = null;
-        if ($request->hasFile('media')) {
+        $audioSeconds = null;
+        if ($request->hasFile('voice')) {
+            $voice = $request->file('voice');
+            if (!\App\Support\VoiceUpload::looksLikeAudio($voice)) {
+                return response()->json(['message' => 'That is not a voice recording.'], 422);
+            }
+            $mediaPath = \App\Support\VoiceUpload::store($voice);
+            $mediaType = 'audio';
+            $audioSeconds = (int) $request->input('audio_duration', 0);
+            $bodyText = '';
+        } elseif ($request->hasFile('media')) {
             $file = $request->file('media');
             $mediaType = str_starts_with($file->getMimeType(), 'video') ? 'video' : 'image';
             $mediaPath = app(StorageService::class)->uploadCommunityMedia($file, $mediaType);
@@ -282,6 +311,8 @@ class ConversationController extends Controller
                 'body'        => $bodyText,
                 'media_path'  => $mediaPath,
                 'media_type'  => $mediaType,
+                'audio_duration' => $audioSeconds,
+                'waveform'   => \Illuminate\Support\Facades\Schema::hasColumn('messages', 'waveform') ? $this->cleanWave($request->input('waveform')) : null,
                 'reply_to_id' => $request->input('reply_to_id'),
                 'client_id'   => $clientId,
             ]);
@@ -519,6 +550,64 @@ class ConversationController extends Controller
         ]);
     }
 
+
+    /** PATCH /api/conversations/{c}/archive  (body: archived=true|false) */
+    /** Voice-note bars from the phone: a JSON list of up to 64 numbers 0-100. Anything else is dropped. */
+    private function cleanWave($raw): ?array
+    {
+        $a = is_string($raw) ? json_decode($raw, true) : $raw;
+        if (!is_array($a) || !$a) return null;
+        return array_map(fn ($n) => max(0, min(100, (int) $n)), array_slice(array_values($a), 0, 64));
+    }
+
+    /** GET /api/messages/{message}/toast-info — what the pop-up should show (photo / voice / shared item) and whether this chat is archived for me. */
+    public function toastInfo(\App\Models\Message $message): JsonResponse
+    {
+        $me = Auth::id();
+        $row = DB::table('conversation_user')->where('conversation_id', $message->conversation_id)->where('user_id', $me)->first();
+        abort_unless($row, 403);
+        return response()->json([
+            'archived'       => !empty($row->archived_at),
+            'body'           => $message->body,
+            'media_type'     => $message->media_type,
+            'audio_duration' => $message->audio_duration,
+            'shared_type'    => ($message->shared_type === 'story' && trim((string) $message->body) !== '') ? 'story_reply' : $message->shared_type,
+        ]);
+    }
+
+    public function archive(Request $request, Conversation $conversation): JsonResponse
+    {
+        abort_unless($conversation->participants()->where('user_id', Auth::id())->exists(), 403);
+        $on = $request->boolean('archived', true);
+        DB::table('conversation_user')->where('conversation_id', $conversation->id)->where('user_id', Auth::id())
+            ->update($on && \Illuminate\Support\Facades\Schema::hasColumn('conversation_user', 'pinned_at') ? ['archived_at' => now(), 'pinned_at' => null] : ['archived_at' => $on ? now() : null]);
+        return response()->json(['archived' => $on]);
+    }
+
+    /** PATCH /api/conversations/{c}/pin { pinned } — keep a chat at the top of MY inbox (max 3) */
+    public function pin(Request $request, Conversation $conversation): JsonResponse
+    {
+        abort_unless($conversation->participants()->where('user_id', Auth::id())->exists(), 403);
+        if (!\Illuminate\Support\Facades\Schema::hasColumn('conversation_user', 'pinned_at')) {
+            return response()->json(['message' => 'Pinning is not ready yet. Run the migrations.'], 409);
+        }
+        $on = $request->boolean('pinned', true);
+        $q = DB::table('conversation_user')->where('user_id', Auth::id());
+        if ($on && (clone $q)->whereNotNull('pinned_at')->where('conversation_id', '!=', $conversation->id)->count() >= 3) {
+            return response()->json(['message' => 'You can pin up to 3 chats.'], 422);
+        }
+        $q->where('conversation_id', $conversation->id)->update($on ? ['pinned_at' => now(), 'archived_at' => null] : ['pinned_at' => null]);
+        return response()->json(['pinned' => $on]);
+    }
+
+    /** DELETE /api/conversations/{c}  — removes the chat for ME only; it comes back, empty, if they message again */
+    public function clear(Conversation $conversation): JsonResponse
+    {
+        abort_unless($conversation->participants()->where('user_id', Auth::id())->exists(), 403);
+        DB::table('conversation_user')->where('conversation_id', $conversation->id)->where('user_id', Auth::id())
+            ->update(['cleared_at' => now(), 'archived_at' => null]);
+        return response()->json(['cleared' => true]);
+    }
 
     public function markRead(Conversation $conversation): JsonResponse
     {

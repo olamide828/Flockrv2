@@ -28,6 +28,21 @@ class CommunityController extends Controller
 
     // ── Page ─────────────────────────────────────────────────────────────────
 
+    /**
+     * GET /community/rooms/{room} — where "mentioned you in a room" notifications land.
+     * Members go straight into the room; everyone else gets the usual "Join this room" prompt (no more 404).
+     */
+    public function showRoomPage(string $room)
+    {
+        $r = ctype_digit($room) ? Room::find((int) $room) : Room::where('slug', $room)->first();
+        if (!$r) return redirect('/community');
+        $isMember = Auth::check() && DB::table('room_user')->where('room_id', $r->id)->where('user_id', Auth::id())->exists();
+        $msg = request()->integer('message');
+        return $isMember
+            ? redirect('/community?room=' . urlencode($r->slug) . ($msg ? '&message=' . $msg : ''))
+            : redirect('/community?joinRoom=' . $r->id);
+    }
+
     public function index(): Response
     {
         $user        = Auth::user();
@@ -46,6 +61,8 @@ class CommunityController extends Controller
         return Inertia::render('Community/Index', [
             'joinedRooms'   => $joinedRooms,
             'discoverRooms' => $discoverRooms,
+            // set when you arrive from a room link you're not a member of → the page opens the join modal
+            'joinPrompt'    => ($jr = request()->integer('joinRoom')) ? optional(Room::with('seller:id,name,username,avatar,is_verified')->find($jr), fn ($r) => $this->serialiseRoom($r)) : null,
         ]);
     }
 
@@ -305,7 +322,7 @@ class CommunityController extends Controller
         $post->increment('comments_count');
 
         try {
-            app(\App\Services\MentionService::class)->notify($validated['body'], Auth::user(), 'comment', "/community/posts/{$post->id}", [$post->user_id]);
+            app(\App\Services\MentionService::class)->notify($validated['body'], Auth::user(), 'comment', "/community/posts/{$post->id}?comment={$comment->id}", [$post->user_id]);
         } catch (\Throwable) {}
 
         $comment->load('user:id,name,username,avatar');
@@ -500,25 +517,35 @@ class CommunityController extends Controller
     /** GET /api/community/saved — the posts I bookmarked, newest save first */
     public function savedPosts(Request $request): JsonResponse
     {
-        $uid = Auth::id();
-        $ids = DB::table('post_saves')->where('user_id', $uid)->orderByDesc('created_at')->limit(100)->pluck('post_id');
-        $posts = Post::whereIn('id', $ids)->with(['user:id,name,username,avatar,is_verified,role', 'media'])->get()
-            ->filter(fn ($p) => $p->user && $p->user->is_active ?? true)
-            ->sortBy(fn ($p) => $ids->search($p->id))->values();
+        try {
+            $uid = Auth::id();
+            $ids = DB::table('post_saves')->where('user_id', $uid)->orderByDesc('created_at')->limit(100)->pluck('post_id')->map(fn ($i) => (int) $i)->values();
+            if ($ids->isEmpty()) return response()->json([]);
 
-        $liked = DB::table('post_likes')->where('user_id', $uid)->whereIn('post_id', $posts->pluck('id'))->pluck('post_id')->all();
-        $follows = DB::table('follows')->where('follower_id', $uid)->pluck('following_id')->all();
+            $posts = Post::whereIn('id', $ids)->with(['user:id,name,username,avatar,is_verified,role', 'media'])->get()
+                ->filter(fn ($p) => $p->user !== null)
+                ->sortBy(fn ($p) => $ids->search((int) $p->id))->values();
 
-        $data = $posts->map(function ($p) use ($liked, $follows) {
-            $arr = $p->toArray();
-            $arr['is_liked_by_me'] = in_array($p->id, $liked);
-            $arr['is_following_author'] = in_array($p->user_id, $follows);
-            $arr['comments_count'] = PostComment::where('post_id', $p->id)->whereNull('parent_id')->count();
-            $arr['user']['avatar_url'] = $p->user->avatar_url;
-            return $arr;
-        });
+            $liked   = DB::table('post_likes')->where('user_id', $uid)->whereIn('post_id', $posts->pluck('id'))->pluck('post_id')->all();
+            $follows = DB::table('follows')->where('follower_id', $uid)->pluck('following_id')->all();
 
-        return response()->json($this->decorateSaved($this->polls->decorate($data, $uid), $uid));
+            $data = $posts->map(function ($p) use ($liked, $follows) {
+                $arr = $p->toArray();
+                $arr['is_liked_by_me']      = in_array($p->id, $liked);
+                $arr['is_following_author'] = in_array($p->user_id, $follows);
+                $arr['is_saved_by_me']      = true;
+                $arr['comments_count']      = PostComment::where('post_id', $p->id)->whereNull('parent_id')->count();
+                $arr['user']['avatar_url']  = $p->user->avatar_url;
+                return $arr;
+            })->all();
+
+            try { $data = $this->polls->decorate($data, $uid); } catch (\Throwable $e) { \Log::warning('Saved posts poll decorate failed: ' . $e->getMessage()); }
+
+            return response()->json(array_values(collect($data)->map(fn ($p) => array_merge((array) $p, ['is_saved_by_me' => true]))->all()));
+        } catch (\Throwable $e) {
+            \Log::error('Saved posts failed: ' . $e->getMessage());
+            return response()->json([]);
+        }
     }
 
     public function likePost(Post $post): JsonResponse
@@ -678,8 +705,49 @@ class CommunityController extends Controller
             ->update(['last_read_at' => now()]);
 
         try { broadcast(new RoomMessageSent($msg))->toOthers(); } catch (\Throwable) {}
-        try { app(\App\Services\MentionService::class)->notify($msg->body, Auth::user(), 'room', "/community/rooms/{$room->id}"); } catch (\Throwable) {}
+        try { app(\App\Services\MentionService::class)->notify($msg->body, Auth::user(), 'room', "/community/rooms/{$room->id}?message={$msg->id}"); } catch (\Throwable $e) { report($e); }
 
+        return response()->json($this->serialiseMessage($msg), 201);
+    }
+
+    /** POST /api/community/rooms/{room}/voice — a voice note in a room */
+    public function sendRoomVoice(Request $request, Room $room): JsonResponse
+    {
+        $this->assertMember($room);
+        if ($restriction = \App\Support\ChatRestriction::active(Auth::id(), 'rooms')) {
+            return response()->json(['message' => \App\Support\ChatRestriction::message($restriction), 'chat_restricted' => true], 403);
+        }
+        $request->validate([
+            'voice'          => 'required|file|max:10240',
+            'audio_duration' => 'nullable|integer|min:0|max:900',
+            'reply_to_id'    => 'nullable|integer|exists:room_messages,id',
+        ]);
+        $file = $request->file('voice');
+        if (!\App\Support\VoiceUpload::looksLikeAudio($file)) {
+            return response()->json(['message' => 'That is not a voice recording.'], 422);
+        }
+        $path = \App\Support\VoiceUpload::store($file);
+
+        $msg = RoomMessage::create([
+            'room_id'     => $room->id,
+            'user_id'     => Auth::id(),
+            'body'        => null,
+            'media_url'   => app(\App\Services\StorageService::class)->url($path),
+            'media_type'  => 'audio',
+            'reply_to_id' => $request->input('reply_to_id'),
+        ]);
+        try { $msg->forceFill(['audio_duration' => (int) $request->input('audio_duration', 0)])->save(); } catch (\Throwable $e) {}
+        try {
+            $w = json_decode((string) $request->input('waveform', ''), true);
+            if (is_array($w) && \Illuminate\Support\Facades\Schema::hasColumn('room_messages', 'waveform')) {
+                $msg->forceFill(['waveform' => json_encode(array_map(fn ($n) => max(0, min(100, (int) $n)), array_slice(array_values($w), 0, 64)))])->save();
+            }
+        } catch (\Throwable $e) {}
+
+        $msg->loadMissing(['user:id,name,username,avatar,is_verified', 'replyTo:id,user_id,body', 'replyTo.user:id,name,username']);
+        $room->touch();
+        DB::table('room_user')->where('room_id', $room->id)->where('user_id', Auth::id())->update(['last_read_at' => now()]);
+        try { broadcast(new RoomMessageSent($msg))->toOthers(); } catch (\Throwable) {}
         return response()->json($this->serialiseMessage($msg), 201);
     }
 

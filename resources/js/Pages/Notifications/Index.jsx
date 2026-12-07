@@ -169,9 +169,8 @@ export default function NotificationsIndex({ notifications: initialNotifs = [] }
     const unreadCount = notifications.filter((n) => !n.read_at).length;
 
     useEffect(() => {
-    if (unreadCount === 0) {
-        window.dispatchEvent(new CustomEvent('flockr:notif-read'));
-     }
+    window.dispatchEvent(new CustomEvent('flockr:notif-count', { detail: unreadCount }));
+    if (unreadCount === 0) window.dispatchEvent(new CustomEvent('flockr:notif-read'));
     }, [unreadCount]);
 
     const filtered = notifications.filter((n) => {

@@ -32,13 +32,13 @@ export default function MediaLightbox({ mediaMessages, startIndex = 0, senderNam
         }, { root, threshold: [0.6] })
         slideRefs.current.forEach(el => el && observer.observe(el))
         return () => observer.disconnect()
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        
     }, [mediaMessages.length])
 
     useEffect(() => {
         const el = slideRefs.current.get(mediaMessages[startIndex]?.id)
         el?.scrollIntoView({ behavior: 'auto', block: 'start' })
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        
     }, [])
 
     useEffect(() => {
@@ -47,7 +47,7 @@ export default function MediaLightbox({ mediaMessages, startIndex = 0, senderNam
             if (activeMsg && id === String(activeMsg.id)) { el.muted = muted; el.play().catch(() => {}) }
             else el.pause()
         })
-    }, [activeMsg?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    }, [activeMsg?.id]) 
 
     useEffect(() => {
         let raf

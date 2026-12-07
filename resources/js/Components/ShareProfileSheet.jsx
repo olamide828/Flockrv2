@@ -1,24 +1,24 @@
 import { useState } from 'react'
+import { usePage } from '@inertiajs/react'
+import SharePanel, { recordExternalShare } from '@/Components/Share/SharePanel'
 import {
   RiCloseLine, RiWhatsappLine, RiFacebookCircleLine, RiTelegramLine,
   RiTwitterXLine, RiLink, RiCheckLine, RiShareForwardLine,
 } from 'react-icons/ri'
 
-/**
- * Share sheet for a user's public profile link.
- * Mirrors ShareRoomSheet's pattern, minus the invite-code block
- * (profiles aren't private).
- */
+
 export default function ShareProfileSheet({ user, onClose }) {
   const [copied, setCopied] = useState(false)
   const url      = `${window.location.origin}/@${user.username}`
   const enc      = encodeURIComponent(url)
   const encTitle = encodeURIComponent(`Check out ${user.name} on Flockr`)
   const canShare = typeof navigator !== 'undefined' && !!navigator.share
+  const { auth } = usePage().props
+  const count = () => { if (auth?.user) recordExternalShare('profile', user.id) }
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(url).catch(() => {})
-    setCopied(true)
+    count(); setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
 
@@ -27,13 +27,13 @@ export default function ShareProfileSheet({ user, onClose }) {
     { label: 'Facebook', Icon: RiFacebookCircleLine, color: '#1877F2', bg: 'rgba(24,119,242,0.12)', href: `https://www.facebook.com/sharer/sharer.php?u=${enc}` },
     { label: 'Telegram', Icon: RiTelegramLine, color: '#26A5E4', bg: 'rgba(38,165,228,0.12)', href: `https://t.me/share/url?url=${enc}&text=${encTitle}` },
     { label: 'X (Twitter)', Icon: RiTwitterXLine, color: '#fff', bg: 'rgba(255,255,255,0.08)', href: `https://twitter.com/intent/tweet?text=${encTitle}&url=${enc}` },
-    ...(canShare ? [{ label: 'More', Icon: RiShareForwardLine, color: '#FF6B35', bg: 'rgba(255,107,53,0.12)', href: null, onClick: () => navigator.share({ title: `${user.name} on Flockr`, url }).catch(() => {}) }] : []),
+    ...(canShare ? [{ label: 'More', Icon: RiShareForwardLine, color: '#FF6B35', bg: 'rgba(255,107,53,0.12)', href: null, onClick: () => navigator.share({ title: `Check out ${user.name} and discover fun and products videos on Flockr`, url }).then(count).catch(() => {}) }] : []),
   ]
 
   return (
     <>
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 970, background: 'rgba(0,0,0,0.5)' }} />
-      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 971, background: 'rgba(18,18,18,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.08)', animation: 'shareProfileSlideUp 0.28s cubic-bezier(0.32,0.72,0,1)' }}>
+      <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 971, background: 'rgba(18,18,18,0.98)', backdropFilter: 'blur(24px)', borderRadius: '20px 20px 0 0', borderTop: '1px solid rgba(255,255,255,0.08)', maxHeight: '88vh', overflowY: 'auto', paddingBottom: 'env(safe-area-inset-bottom)', animation: 'shareProfileSlideUp 0.28s cubic-bezier(0.32,0.72,0,1)' }}>
         <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0 2px' }}>
           <div style={{ width: 36, height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.2)' }} />
         </div>
@@ -43,10 +43,12 @@ export default function ShareProfileSheet({ user, onClose }) {
             <RiCloseLine size={18} />
           </button>
         </div>
+        {auth?.user && <SharePanel type="profile" id={user.id} />}
+        {auth?.user && <div style={{ padding: '2px 20px 8px', color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: 700, letterSpacing: 0.5 }}>SHARE TO</div>}
         <div style={{ display: 'flex', gap: 20, padding: '0 20px 24px', overflowX: 'auto', scrollbarWidth: 'none' }}>
           {opts.map(o => (
             <button key={o.label}
-              onClick={() => { if (o.onClick) { o.onClick(); return } if (o.href) window.open(o.href, '_blank', 'noopener,noreferrer') }}
+              onClick={() => { if (o.onClick) { o.onClick(); return } if (o.href) (count(), window.open(o.href, '_blank', 'noopener,noreferrer')) }}
               style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: 'pointer', flexShrink: 0 }}>
               <div style={{ width: 56, height: 56, borderRadius: 16, background: o.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${o.color}22` }}>
                 <o.Icon size={26} color={o.color} />

@@ -601,8 +601,9 @@ class MiscApiController extends Controller
         return response()->json(['message' => 'Unauthorized.'], 403);
     }
 
-    $request->validate(['theme' => 'required|string']);
-    $freeThemes = ['off', 'bubbles', 'drift'];
+    $freeThemes = config('chat_customization.themes_free');
+    $proThemes  = array_merge(config('chat_customization.themes_pro'), config('chat_customization.themes_legacy'));
+    $request->validate(['theme' => ['required', 'string', \Illuminate\Validation\Rule::in(array_merge($freeThemes, $proThemes))]]);
     $user = Auth::user();
 
     if (!in_array($request->theme, $freeThemes) && !($user->role === 'seller' && $user->hasActiveSubscription())) {
@@ -616,6 +617,24 @@ class MiscApiController extends Controller
 
     return response()->json(['theme' => $request->theme]);
 }
+
+    /** /conversations/{conversation}/bubble-style — 5 free styles for everyone, 10 more for Pro sellers */
+    public function hConversationsConversationBubbleStyle(\App\Models\Conversation $conversation, Request $request)
+    {
+        if (!$conversation->participants()->where('user_id', Auth::id())->exists()) {
+            return response()->json(['message' => 'Unauthorized.'], 403);
+        }
+        $free = config('chat_customization.bubbles_free');
+        $pro  = config('chat_customization.bubbles_pro');
+        $request->validate(['style' => ['required', 'string', \Illuminate\Validation\Rule::in(array_merge($free, $pro))]]);
+        $user = Auth::user();
+        if (in_array($request->style, $pro) && !($user->role === 'seller' && $user->hasActiveSubscription())) {
+            return response()->json(['message' => 'This bubble style is a Flockr Pro feature for sellers.'], 403);
+        }
+        DB::table('conversation_user')->where('conversation_id', $conversation->id)->where('user_id', $user->id)
+            ->update(['bubble_style' => $request->style]);
+        return response()->json(['style' => $request->style]);
+    }
 
     /** /conversations/{conversation}/wallpaper */
     public function hConversationsConversationWallpaper24(\App\Models\Conversation $conversation, \Illuminate\Http\Request $request)

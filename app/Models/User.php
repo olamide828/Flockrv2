@@ -94,16 +94,22 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         static::updating(function (User $u) {
             if (self::$identityLimitsOff) return;
+            // Only name / username changes are limited. Everything else (remember-token on login/logout, last_seen...) passes straight through.
+            if (!$u->isDirty('name') && !$u->isDirty('username')) return;
             $admin = \Illuminate\Support\Facades\Auth::user();
             $isAdmin = $admin && $admin->role === 'admin' && $admin->id !== $u->id;
-            $fresh = $u->created_at && $u->created_at->gt(now()->subHours(24)) && !$u->username_changed_at;
+            $created = $u->created_at ? \Illuminate\Support\Carbon::parse($u->created_at) : null;   // may be a plain string if created_at is not cast
+            // getAttributes() so a missing column (migration not run yet) or a partial select can never throw MissingAttributeException
+            $attrs = $u->getAttributes();
+            $fresh = $created && $created->gt(now()->subHours(24)) && empty($attrs['username_changed_at']);
             $becomingSeller = $u->isDirty('role') && $u->role === 'seller';
 
             foreach (['name' => ['name_changed_at', self::NAME_COOLDOWN_DAYS, 'name'], 'username' => ['username_changed_at', self::USERNAME_COOLDOWN_DAYS, 'username']] as $field => [$col, $days, $label]) {
                 if (!$u->isDirty($field) || !$u->getOriginal($field)) continue;
                 if ($isAdmin || $becomingSeller) continue;
                 if ($field === 'name' && $fresh) continue;
-                if ($field === 'username' && $fresh) { $u->$col = now(); continue; }
+                if ($field === 'username' && $fresh) { if (array_key_exists($col, $attrs)) $u->$col = now(); continue; }
+                if (!array_key_exists($col, $attrs)) continue;   // column not there yet: skip the cooldown instead of crashing
                 $last = $u->getOriginal($col);
                 if ($last && \Illuminate\Support\Carbon::parse($last)->addDays($days)->isFuture()) {
                     $next = \Illuminate\Support\Carbon::parse($last)->addDays($days)->format('j M Y');
@@ -116,12 +122,14 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function getNameChangeableAtAttribute(): ?string
     {
+        if (!array_key_exists('name_changed_at', $this->attributes)) return null;   // column missing / not selected: never throw
         $t = $this->name_changed_at;
         return $t && $t->copy()->addDays(self::NAME_COOLDOWN_DAYS)->isFuture() ? $t->copy()->addDays(self::NAME_COOLDOWN_DAYS)->toIso8601String() : null;
     }
 
     public function getUsernameChangeableAtAttribute(): ?string
     {
+        if (!array_key_exists('username_changed_at', $this->attributes)) return null;
         $t = $this->username_changed_at;
         return $t && $t->copy()->addDays(self::USERNAME_COOLDOWN_DAYS)->isFuture() ? $t->copy()->addDays(self::USERNAME_COOLDOWN_DAYS)->toIso8601String() : null;
     }

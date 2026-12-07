@@ -1,6 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import useHoldSpeed from '@/Components/Video/useHoldSpeed';
 import PhotoCarousel from '@/Components/Video/PhotoCarousel';
 import usePhotoSound from '@/Components/Video/usePhotoSound';
@@ -36,7 +36,7 @@ import {
     RiChatSmile3Line,
     RiSparkling2Line,
   RiStarFill,
-} from 'react-icons/ri';
+  RiFullscreenLine, RiFullscreenExitLine } from 'react-icons/ri';
 import ReportVideoModal from './ReportVideoModal';
 import CommentSheet from '../../Components/Video/CommentSheet';
 import Toast from '@/Components/Toast'
@@ -56,6 +56,7 @@ import TextOverlays from '@/Components/Video/TextOverlays';
 import Avatar from '@/Components/Media/Avatar';
 import SoundMarquee from '@/Components/Video/SoundMarquee';
 import { ENHANCE_CSS } from '@/lib/media';
+import SharePanel, { recordExternalShare } from '@/Components/Share/SharePanel';
 import PhotoDownloadSheet from '@/Components/Video/PhotoDownloadSheet';
 const soundHref = (v) => (v.sound_credit ? (v.sound_credit.path || `/sound/${v.sound_credit.id}`) : v.allow_sound_reuse ? `/sound/from-video/${v.ulid}` : null);
 
@@ -81,7 +82,7 @@ const postedDate = (d) => {
     return new Date(d).toLocaleDateString('en-NG', { month: 'short', day: 'numeric', year: 'numeric' });
 };
 
-function MoreSheet({ onClose, onReport, videoRef, videoUlid }) {
+function MoreSheet({ onClose, onReport, videoRef, videoUlid, onImmersive }) {
     const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2]
     const [currentSpeed, setCurrentSpeed] = useState(videoRef.current?.playbackRate ?? 1)
 
@@ -115,7 +116,12 @@ function MoreSheet({ onClose, onReport, videoRef, videoUlid }) {
                     </div>
                 </div>
                 <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', padding: '4px 0' }}>
-                    <button onClick={() => { onClose(); onReport(); }}
+                    {onImmersive && (
+            <button onClick={() => { onClose(); onImmersive() }} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '14px 16px', background: 'none', border: 'none', cursor: 'pointer', color: '#fff', fontSize: 14, fontWeight: 600 }}>
+              <RiFullscreenLine size={18} /> Full screen (hide buttons)
+            </button>
+          )}
+          <button onClick={() => { onClose(); onReport(); }}
                         style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '14px 16px', background: 'none', border: 'none', cursor: 'pointer', color: '#EF4444', fontSize: 14, fontWeight: 600 }}>
                         <RiFlag2Line size={18} /> Report video
                     </button>
@@ -312,13 +318,15 @@ const ProductRow = ({ product }) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // ShareSheet
 // ─────────────────────────────────────────────────────────────────────────────
-const ShareSheet = ({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProgress }) => {
+const ShareSheet = ({ videoUrl, videoTitle, videoId, signedIn, onShared, preview, onClose, onDownload, dlState, dlProgress }) => {
     const [copied, setCopied] = useState(false);
+    const countExternal = () => { if (signedIn && videoId) recordExternalShare('video', videoId, onShared); };
     const encodedUrl   = encodeURIComponent(videoUrl);
     const encodedTitle = encodeURIComponent(videoTitle || 'Check this out on Flockr');
 
     const handleCopy = async () => {
         await navigator.clipboard.writeText(videoUrl).catch(() => {});
+        countExternal();
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
     };
@@ -337,7 +345,7 @@ const ShareSheet = ({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProg
         { label: 'X (Twitter)',Icon: RiTwitterXLine,       color: '#fff',    bg: 'rgba(255,255,255,0.08)', href: `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}` },
         { label: 'Reddit',     Icon: RiRedditLine,         color: '#FF4500', bg: 'rgba(255,69,0,0.12)',    href: `https://reddit.com/submit?url=${encodedUrl}&title=${encodedTitle}` },
         { label: 'Instagram',  Icon: RiInstagramLine,      color: '#E1306C', bg: 'rgba(225,48,108,0.12)', href: null, onClick: handleCopy },
-        ...(canNativeShare ? [{ label: 'More', Icon: RiShareForwardLine, color: '#FF6B35', bg: 'rgba(255,107,53,0.12)', href: null, onClick: () => navigator.share({ title: videoTitle || 'Flockr', url: videoUrl }).catch(() => {}) }] : []),
+        ...(canNativeShare ? [{ label: 'More', Icon: RiShareForwardLine, color: '#FF6B35', bg: 'rgba(255,107,53,0.12)', href: null, onClick: () => navigator.share({ title: videoTitle || 'Flockr', url: videoUrl }).then(countExternal).catch(() => {}) }] : []),
         { label: dlLabel, Icon: RiDownload2Line, color: dlColor, bg: dlBg, href: null, onClick: dlBusy ? undefined : onDownload, busy: dlBusy },
     ];
 
@@ -352,12 +360,14 @@ const ShareSheet = ({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProg
                     <span style={{ color: '#fff', fontWeight: 700, fontSize: 15 }}>Share</span>
                     <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.1)', border: 'none', cursor: 'pointer', color: '#fff', width: 30, height: 30, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><RiCloseLine size={18} /></button>
                 </div>
+                {signedIn && videoId && <SharePanel type="video" id={videoId} onShared={onShared} preview={preview} />}
+                {signedIn && <div style={{ padding: '2px 20px 8px', color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: 700, letterSpacing: 0.5 }}>SHARE TO</div>}
                 <div style={{ display: 'flex', gap: 20, padding: '0 20px 24px', overflowX: 'auto', scrollbarWidth: 'none' }}>
                     {opts.map(o => {
                         const { Icon } = o;
                         return (
                             <button key={o.label}
-                                onClick={() => { if (o.onClick) { o.onClick(); return; } if (o.href) window.open(o.href, '_blank', 'noopener,noreferrer'); }}
+                                onClick={() => { if (o.onClick) { o.onClick(); return; } if (o.href) { countExternal(); window.open(o.href, '_blank', 'noopener,noreferrer'); } }}
                                 disabled={o.busy}
                                 style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: o.busy ? 'default' : 'pointer', flexShrink: 0, opacity: o.busy ? 0.6 : 1 }}>
                                 <div style={{ width: 56, height: 56, borderRadius: 16, background: o.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1px solid ${o.color}22` }}>
@@ -386,8 +396,9 @@ const ShareSheet = ({ videoUrl, videoTitle, onClose, onDownload, dlState, dlProg
 // ─────────────────────────────────────────────────────────────────────────────
 // VideoSlide — one full-screen slide
 // ─────────────────────────────────────────────────────────────────────────────
-function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
+function VideoSlide({ video, isActive, showBackBtn = false, onBack, onChatSearch }) {
     const { auth } = usePage().props;
+    const [immersive, setImmersive] = useState(false);
     const videoRef        = useRef(null);
     const watchStartRef   = useRef(null);
     const viewTimerRef    = useRef(null);
@@ -410,10 +421,11 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
     const [likesCount,    setLikesCount]    = useState(Number(video.likes_count ?? 0));
     const [saved,         setSaved]         = useState(video.is_saved ?? false);
     const [savesCount,    setSavesCount]    = useState(Number(video.saves_count ?? 0));
+    const [sharesCount,   setSharesCount]   = useState(Number(video.shares_count ?? 0));
     const [followed,      setFollowed]      = useState(video.is_following ?? false);
     const [commentsCount, setCommentsCount] = useState(Number(video.comments_count ?? 0));
     const [tab,           setTab]           = useState('comments');
-    const [mobileSheet,   setMobileSheet]   = useState(null);
+    const [mobileSheet,   setMobileSheet]   = useState(() => (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('comment')) ? 'comments' : null);
     const [toast,    setToast]    = useState(null)
     const [duration, setDuration] = useState(0)
     const [videoSize, setVideoSize] = useState(null)
@@ -598,7 +610,7 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
 
             {showPhotoDl && <PhotoDownloadSheet video={video} onClose={() => setShowPhotoDl(false)} />}
             {mobileSheet === 'share' && (
-                <ShareSheet videoUrl={videoUrl} videoTitle={video.title} onClose={() => setMobileSheet(null)} onDownload={download} dlState={dlState} dlProgress={dlProgress} />
+                <ShareSheet videoUrl={videoUrl} videoTitle={video.title} videoId={video.ulid ?? video.id} signedIn={!!auth?.user} preview={{ thumbnail: video.thumbnail_url_full ?? video.thumbnail_url, title: video.title, owner: video.user }} onShared={(n) => setSharesCount(c => (n != null ? Number(n) : c + 1))} onClose={() => setMobileSheet(null)} onDownload={download} dlState={dlState} dlProgress={dlProgress} />
             )}
             {moreSheetOpen && (
                 <MoreSheet
@@ -606,6 +618,7 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
                     onReport={() => setReportOpen(true)}
                     videoRef={videoRef}
                     videoUlid={video.ulid}
+                    onImmersive={() => setImmersive(true)}
                 />
             )}
             {reportOpen && (
@@ -646,15 +659,32 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
                 )}
                 {hold.indicator}
                 <TextOverlays overlays={video.text_overlays} videoSize={videoSize} />
-                <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.1) 45%, transparent 70%)', pointerEvents: 'none', zIndex: 1 }} />
-                <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, transparent 25%)', pointerEvents: 'none', zIndex: 1 }} />
+                <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.1) 45%, transparent 70%)', pointerEvents: 'none', zIndex: 1 }} />
+                <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, transparent 25%)', pointerEvents: 'none', zIndex: 1 }} />
 
                 {/* Top bar */}
-                <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px' }}>
+                <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} onClick={e => e.stopPropagation()} style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px' }}>
                     <button onClick={showBackBtn ? onBack : () => window.history.back()} style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', flexShrink: 0 }}>
                         <RiArrowLeftLine size={20} />
                     </button>
+                    {video.shared_by && (
+                        <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px' }}>
+                            {video.shared_by.avatar_url
+                                ? <img src={video.shared_by.avatar_url} alt="" style={{ width: 32, height: 32, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
+                                : <span style={{ width: 32, height: 32, borderRadius: '50%', background: '#333', flexShrink: 0 }} />}
+                            <div style={{ minWidth: 0, textShadow: '0 1px 4px rgba(0,0,0,0.7)' }}>
+                                <div style={{ color: '#fff', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{video.shared_by.name}</div>
+                                <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 11 }}>shared this in chat</div>
+                            </div>
+                        </div>
+                    )}
                     <div className="flex flex-row gap-3">
+                        {video.shared_by && onChatSearch ? (
+                            <button onClick={(e) => { e.stopPropagation(); onChatSearch() }} aria-label="Search shared videos"
+                                style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+                                <RiSearchLine size={20} />
+                            </button>
+                        ) : (
                         <Link
     href="/explore"
     prefetch="mount"
@@ -664,6 +694,7 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
 >
     <RiSearchLine size={20} />
 </Link>
+                        )}
                         <button onClick={() => setMoreSheetOpen(true)} style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', border: 'none', cursor: 'pointer', alignItems: 'center', justifyContent: 'center', color: '#fff' }} className="lg:hidden flex text-center">
                             <RiMoreLine size={20} />
                         </button>
@@ -685,16 +716,22 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
               <VideoSeekBar videoRef={videoRef} enabled={isActive} onProgress={setProgress} />
 
                 {/* Right actions */}
-                <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', right: 10, bottom: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'clamp(8px, 2dvh, 14px)', zIndex: 30 }}>
+                <style>{`.vc-ui{transition:opacity .25s ease}.vc-hide{opacity:0!important;pointer-events:none!important}`}</style>
+                {immersive && (
+        <button onClick={e => { e.stopPropagation(); setImmersive(false) }} aria-label="Show buttons" style={{ position: 'absolute', top: 'calc(14px + env(safe-area-inset-top, 0px))', right: 12, zIndex: 31, width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(8px)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: 0.6 }}>
+          <RiFullscreenExitLine size={18} />
+        </button>
+      )}
+                <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} onClick={e => e.stopPropagation()} style={{ position: 'absolute', right: 10, bottom: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'clamp(8px, 2dvh, 14px)', zIndex: 30 }}>
                     <div style={{ position: 'relative', marginBottom: 0 }}>
-                        <button onClick={() => (video.user?.username && router.visit(`/@${video.user.username}`))}><Avatar src={video.user?.avatar_url} name={video.user?.name} size={44} /></button>
+                        <button onClick={() => (video.user?.username && router.visit(`/@${video.user.username}`))}><Avatar userId={video.user?.id} user={video.user} src={video.user?.avatar_url} name={video.user?.name} size={44} /></button>
                     </div>
                     <SideBtn btnRef={likeBtnRef} onClick={(e) => { if (!liked) triggerLikeAnim(e.clientX, e.clientY); handleLike() }} label={fmt(likesCount)}>{liked ? <RiHeartFill size={34} color="#EF4444" /> : <RiHeartLine size={34} color="#fff" />}</SideBtn>
                     <SideBtn onClick={() => { if (!auth?.user) return router.visit('/login'); if (window.innerWidth < 768) openSheet('comments'); else setTab('comments'); }} label={fmt(commentsCount)}>
                         <RiChat1Line size={28} color={'#fff'} />
                     </SideBtn>
                     <SideBtn onClick={handleSave} label={fmt(savesCount)}>{saved ? <RiBookmarkFill size={28} color="#FBBF24" /> : <RiBookmarkLine size={28} color="#fff" />}</SideBtn>
-                    <SideBtn onClick={() => openSheet('share')} label="Share"><RiShareForwardLine size={28} color="#fff" /></SideBtn>
+                    <SideBtn onClick={() => openSheet('share')} label={sharesCount > 0 ? String(sharesCount) : 'Share'}><RiShareForwardLine size={28} color="#fff" /></SideBtn>
                     <SideBtn onClick={() => setChirpMode('ask')} label="Ask Chirp"><RiChatSmile3Line size={28} color="#fff" /></SideBtn>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
                         <button onClick={toggleMute} style={{ width: 38, height: 38, borderRadius: '50%', background: 'rgba(0,0,0,0.5)', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -715,7 +752,7 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
                 </div>
 
                 {/* Bottom info */}
-                <div className='lg:w-[50%]' onClick={e => e.stopPropagation()} style={{ position: 'absolute', bottom: 36, left: 12, right: 68, zIndex: 10, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div className={`lg:w-[50%] vc-ui${immersive ? ' vc-hide' : ''}`} onClick={e => e.stopPropagation()} style={{ position: 'absolute', bottom: 36, left: 12, right: 68, zIndex: 10, display: 'flex', flexDirection: 'column', gap: 5 }}>
                     <button
                         onClick={() => setChirpMode('style')}
                         style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 14px', background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 999, color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', width: 'fit-content' }}>
@@ -758,7 +795,7 @@ function VideoSlide({ video, isActive, showBackBtn = false, onBack }) {
             {/* DESKTOP RIGHT PANEL */}
             <div style={{ display: 'none', flexDirection: 'column', width: 340, flexShrink: 0, background: 'rgba(16,16,16,0.98)', borderLeft: '1px solid rgba(255,255,255,0.08)', height: '100%', overflowY: 'auto' }} className="video-show-panel">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px', borderBottom: '1px solid rgba(255,255,255,0.08)', flexShrink: 0 }}>
-                    <button onClick={() => (video.user?.username && router.visit(`/@${video.user.username}`))}><Avatar src={video.user?.avatar_url} name={video.user?.name} size={44} /></button>
+                    <button onClick={() => (video.user?.username && router.visit(`/@${video.user.username}`))}><Avatar userId={video.user?.id} user={video.user} src={video.user?.avatar_url} name={video.user?.name} size={44} /></button>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                             <button onClick={() => (video.user?.username && router.visit(`/@${video.user.username}`))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#fff', fontWeight: 700, fontSize: 14, padding: 0 }} className='truncate' title={video.user?.name ?? video.user?.username}>{video.user?.name ?? video.user?.username}</button>
@@ -872,18 +909,32 @@ function RiVolumeUpIcon() {
 // ─────────────────────────────────────────────────────────────────────────────
 // VideoShow — scroll container
 // ─────────────────────────────────────────────────────────────────────────────
-export default function VideoShow({ video, isLiked, isSaved, isFollowing, initialSellerVideos = [], playlist = null }) {
+export default function VideoShow({ video, isLiked, isSaved, isFollowing, initialSellerVideos = [], initialBefore = [], playlist = null }) {
+    const mainIdx = initialBefore.length;
     const [sellerVideos,  setSellerVideos]  = useState(initialSellerVideos);
     const [sellerCursor,  setSellerCursor]  = useState(initialSellerVideos.length);
     // Opened from Saved / Liked / Viewed: the whole list is already here, so don't append the creator's videos
     const [sellerHasMore, setSellerHasMore] = useState(!playlist);
     const [loadingMore,   setLoadingMore]   = useState(false);
-    const [activeIdx,     setActiveIdx]     = useState(0);
+    const [activeIdx,     setActiveIdx]     = useState(initialBefore.length);
     const sentinelRef = useRef(null);
     const slideRefs   = useRef([]);
+    const scrollerRef = useRef(null);
+    const [chatSearchOpen, setChatSearchOpen] = useState(false);
+    const [chatQ, setChatQ] = useState('');
+    const [endHint, setEndHint] = useState(false);
+    const touchY = useRef(null);
+    const isChatList = playlist === 'chat';
 
     const mainVideo = { ...video, is_liked: isLiked, is_saved: isSaved, is_following: isFollowing };
-    const allVideos = [mainVideo, ...sellerVideos];
+    const allVideos = [...initialBefore, mainVideo, ...sellerVideos];
+
+    // Started in the middle of a list (e.g. a video shared in a chat): open on that video; older ones are one swipe up.
+    useLayoutEffect(() => {
+        if (!mainIdx) return;
+        const el = slideRefs.current[mainIdx];
+        if (el && scrollerRef.current) scrollerRef.current.scrollTop = el.offsetTop;
+    }, []);
 
     useEffect(() => {
         const observers = [];
@@ -895,6 +946,14 @@ export default function VideoShow({ video, isLiked, isSaved, isFollowing, initia
         });
         return () => observers.forEach(o => o.disconnect());
     }, [allVideos.length]);
+
+    // Chat playlist: when you try to go past the last shared video, say so (the video stays on screen)
+    const flashEnd = useCallback(() => { setEndHint(true); clearTimeout(flashEnd.t); flashEnd.t = setTimeout(() => setEndHint(false), 2200); }, []);
+    const atLast = activeIdx >= allVideos.length - 1;
+    const chatMatches = allVideos.map((v, i) => ({ v, i })).filter(({ v }) => {
+        const q = chatQ.trim().toLowerCase(); if (!q) return true;
+        return [v.title, v.user?.name, v.user?.username, v.shared_by?.name].some(x => String(x || '').toLowerCase().includes(q));
+    });
 
     const loadMore = useCallback(async () => {
         if (loadingMore || !sellerHasMore) return;
@@ -920,10 +979,14 @@ export default function VideoShow({ video, isLiked, isSaved, isFollowing, initia
     return (
         <>
             <Head title={video.title || `${video.user?.name} on Flockr`} />
-            <div style={{ width: '100%', height: '100dvh', overflowY: 'scroll', scrollSnapType: 'y mandatory', scrollbarWidth: 'none', msOverflowStyle: 'none', background: '#000' }}>
+            <div ref={scrollerRef}
+                onWheel={isChatList ? (e) => { if (atLast && e.deltaY > 12) flashEnd(); } : undefined}
+                onTouchStart={isChatList ? (e) => { touchY.current = e.touches[0].clientY; } : undefined}
+                onTouchEnd={isChatList ? (e) => { const y0 = touchY.current; touchY.current = null; if (y0 != null && atLast && y0 - e.changedTouches[0].clientY > 40) flashEnd(); } : undefined}
+                style={{ width: '100%', height: '100dvh', overflowY: 'scroll', scrollSnapType: 'y mandatory', scrollbarWidth: 'none', msOverflowStyle: 'none', background: '#000' }}>
                 {allVideos.map((v, i) => (
                     <div key={v.ulid} ref={el => slideRefs.current[i] = el} style={{ width: '100%', height: '100dvh', scrollSnapAlign: 'start', scrollSnapStop: 'always', overflow: 'hidden', position: 'relative' }}>
-                        <VideoSlide video={v} isActive={activeIdx === i} showBackBtn={i > 0} onBack={() => window.history.back()} />
+                        <VideoSlide video={v} isActive={activeIdx === i} showBackBtn={i !== mainIdx} onBack={() => window.history.back()} onChatSearch={isChatList ? () => { setChatQ(''); setChatSearchOpen(true); } : undefined} />
                     </div>
                 ))}
                 {loadingMore && (
@@ -934,6 +997,34 @@ export default function VideoShow({ video, isLiked, isSaved, isFollowing, initia
                 )}
                 <div ref={sentinelRef} style={{ height: 1 }} />
             </div>
+
+            {isChatList && endHint && (
+                <div style={{ position: 'fixed', left: '50%', bottom: 'calc(env(safe-area-inset-bottom) + 90px)', transform: 'translateX(-50%)', zIndex: 60, padding: '10px 20px', borderRadius: 999, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(10px)', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 13, fontWeight: 700, pointerEvents: 'none', animation: 'slideUp .25s ease' }}>
+                    No more results
+                </div>
+            )}
+
+            {isChatList && chatSearchOpen && (
+                <div style={{ position: 'fixed', inset: 0, zIndex: 80, background: '#0b0b0b', color: '#fff', display: 'flex', flexDirection: 'column' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 'max(12px, env(safe-area-inset-top)) 12px 10px' }}>
+                        <button onClick={() => setChatSearchOpen(false)} aria-label="Back" style={{ width: 40, height: 40, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.1)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}><RiArrowLeftLine size={22} /></button>
+                        <input autoFocus value={chatQ} onChange={e => setChatQ(e.target.value)} placeholder="Search videos shared in this chat" style={{ flex: 1, height: 42, borderRadius: 999, border: 'none', background: 'rgba(255,255,255,0.1)', color: '#fff', padding: '0 16px', fontSize: 16, outline: 'none' }} />
+                    </div>
+                    <div style={{ flex: 1, overflowY: 'auto', padding: '4px 10px' }}>
+                        {chatMatches.length === 0 && <p style={{ textAlign: 'center', opacity: 0.6, fontSize: 13, padding: 24 }}>No more results</p>}
+                        {chatMatches.map(({ v, i }) => (
+                            <button key={v.ulid} onClick={() => { setChatSearchOpen(false); slideRefs.current[i]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+                                style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: 8, border: 'none', background: 'transparent', color: '#fff', textAlign: 'left', cursor: 'pointer', borderRadius: 12 }}>
+                                {v.thumbnail_url_full ? <img src={v.thumbnail_url_full} alt="" style={{ width: 54, height: 72, borderRadius: 10, objectFit: 'cover' }} /> : <span style={{ width: 54, height: 72, borderRadius: 10, background: '#222' }} />}
+                                <span style={{ flex: 1, minWidth: 0 }}>
+                                    <span style={{ display: 'block', fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.title || 'Untitled video'}</span>
+                                    <span style={{ display: 'block', fontSize: 12, opacity: 0.6 }}>@{v.user?.username}{v.shared_by ? ` · shared by ${v.shared_by.name}` : ''}</span>
+                                </span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
             <style>{`
                 @media (min-width: 768px) { .video-show-panel { display: flex !important; } }
                 ::-webkit-scrollbar { display: none; }

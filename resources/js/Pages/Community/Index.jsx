@@ -41,7 +41,7 @@ function readFeedCache() {
   } catch { return null }
 }
 
-export default function Community({ joinedRooms: initJoined = [], discoverRooms: initDiscover = [] }) {
+export default function Community({ joinedRooms: initJoined = [], discoverRooms: initDiscover = [], joinPrompt = null }) {
   const { auth } = usePage().props
   const pageUrl = usePage().url
   const isSeller = ['seller', 'admin'].includes(auth?.user?.role)
@@ -64,6 +64,7 @@ export default function Community({ joinedRooms: initJoined = [], discoverRooms:
   const [reportPost,     setReportPost]     = useState(null)
   const [trendingPosts, setTrendingPosts] = useState([])
   const [pendingMediaId, setPendingMediaId] = useState(null)
+  const [focusMsgId, setFocusMsgId] = useState(null)
 
 
   const cachedFeedRef = useRef(undefined)
@@ -112,6 +113,14 @@ export default function Community({ joinedRooms: initJoined = [], discoverRooms:
     }
   }, [])
 
+  // Arrived from a room link / notification and you're not a member: ask to join (same modal as Discover)
+  useEffect(() => {
+    if (!joinPrompt) return
+    window.history.replaceState({}, '', '/community')
+    if (!auth?.user) { router.visit('/login'); return }
+    setJoinTarget(joinPrompt)
+  }, [])
+
   useEffect(() => {
     const params = new URLSearchParams(pageUrl.split('?')[1] ?? '')
     const roomSlug = params.get('room')
@@ -122,6 +131,7 @@ export default function Community({ joinedRooms: initJoined = [], discoverRooms:
         setView('rooms')
         setActiveRoomId(match.id)
         if (mediaId) setPendingMediaId(Number(mediaId))
+        if (params.get('message')) setFocusMsgId(Number(params.get('message')))
       }
       window.history.replaceState({}, '', '/community')
     }
@@ -384,6 +394,8 @@ export default function Community({ joinedRooms: initJoined = [], discoverRooms:
             onLeaveRoom={handleLeaveRoom}
             initialMediaMessageId={pendingMediaId}
             onConsumedInitialMedia={() => setPendingMediaId(null)}
+            focusMessageId={focusMsgId}
+            onConsumedFocus={() => setFocusMsgId(null)}
           />
         </div>
       </>

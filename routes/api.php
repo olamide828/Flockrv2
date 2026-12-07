@@ -169,6 +169,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('/community/rooms/{room}/messages', [CommunityController::class, 'roomMessages']);
     Route::post('/community/rooms/{room}/messages', [CommunityController::class, 'sendRoomMessage']);
+    Route::post('/community/rooms/{room}/voice', [CommunityController::class, 'sendRoomVoice'])->middleware('throttle:30,1');
     Route::delete('/community/rooms/{room}/messages/{message}', [CommunityController::class, 'deleteRoomMessage']);
     Route::patch('/community/rooms/{room}/messages/{message}', [CommunityController::class, 'editRoomMessage']);
     Route::post('/community/rooms/{room}/messages/{message}/react', [CommunityController::class, 'reactRoomMessage']);
@@ -177,6 +178,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/community/polls/{poll}/vote', [CommunityController::class, 'votePoll'])->middleware('throttle:40,1');
     Route::post('/community/comments/{comment}/report', [CommunityController::class, 'reportPostComment'])->middleware('throttle:20,1');
     Route::post('/community/comments/{comment}/like', [CommunityController::class, 'likePostComment']);
+    Route::delete('/community/comments/{comment}', [CommunityController::class, 'destroyPostComment']);
 Route::post('/community/comments/{comment}/pin', [CommunityController::class, 'pinPostComment']);
  
 // Post viewers (owner-only "who saw this")
@@ -280,6 +282,7 @@ Route::delete('/settings/devices/{loginHistory}', [\App\Http\Controllers\MiscApi
 
     // Conversations / messages
     Route::get('/conversations', [ConversationController::class, 'index']);
+    Route::get('/messages/{message}/toast-info', [ConversationController::class, 'toastInfo']);
     Route::post('/conversations', [ConversationController::class, 'store']);
     Route::get('/conversations/{conversation}/messages', [ConversationController::class, 'messages']);
     Route::post('/conversations/{conversation}/messages', [ConversationController::class, 'sendMessage']);
@@ -326,6 +329,7 @@ Route::get('/chat-wallpapers', [ChatWallpaperController::class, 'index']);
 Route::post('/chat-wallpapers', [ChatWallpaperController::class, 'store']);
 Route::delete('/chat-wallpapers/{wallpaper}', [ChatWallpaperController::class, 'destroy']);
 
+Route::patch('/conversations/{conversation}/bubble-style', [\App\Http\Controllers\MiscApiController::class, 'hConversationsConversationBubbleStyle']);
 Route::patch('/conversations/{conversation}/wallpaper', [\App\Http\Controllers\MiscApiController::class, 'hConversationsConversationWallpaper24']);
 
 Route::get('/users/{user}/suggested-follows', [\App\Http\Controllers\MiscApiController::class, 'hUsersUserSuggestedFollows25']);
@@ -429,4 +433,28 @@ Route::post('/events/upload-banner', [EventController::class, 'adminUploadBanner
         });
 
     Route::get('/users/search', [\App\Http\Controllers\MiscApiController::class, 'hUsersSearch28']);
+});
+
+// ── Round 21: stories, sharing, chat actions ─────────────────────────────────
+Route::middleware(['auth:sanctum'])->group(function () {
+    Route::get('/stories', [\App\Http\Controllers\StoryController::class, 'tray']);
+    Route::get('/stories/rings', [\App\Http\Controllers\StoryController::class, 'rings']);
+    Route::post('/stories/{story}/reply', [\App\Http\Controllers\StoryController::class, 'reply'])->whereNumber('story')->middleware('throttle:30,1');
+    Route::get('/stories/my-products', [\App\Http\Controllers\StoryController::class, 'myProducts']);
+    Route::get('/stories/status/{user}', [\App\Http\Controllers\StoryController::class, 'status']);
+    Route::get('/stories/user/{user}', [\App\Http\Controllers\StoryController::class, 'userStories']);
+    Route::post('/stories', [\App\Http\Controllers\StoryController::class, 'store'])->middleware('throttle:20,1');
+    Route::delete('/stories/{story}', [\App\Http\Controllers\StoryController::class, 'destroy'])->whereNumber('story');
+    Route::post('/stories/{story}/view', [\App\Http\Controllers\StoryController::class, 'view'])->whereNumber('story');
+    Route::get('/stories/{story}/viewers', [\App\Http\Controllers\StoryController::class, 'viewers'])->whereNumber('story');
+
+    Route::get('/share/suggestions', [\App\Http\Controllers\ShareController::class, 'suggestions']);
+    Route::get('/share/search', [\App\Http\Controllers\ShareController::class, 'search']);
+    Route::post('/share/send', [\App\Http\Controllers\ShareController::class, 'send'])->middleware('throttle:30,1');
+    Route::post('/share/story', [\App\Http\Controllers\ShareController::class, 'toStory'])->middleware('throttle:30,1');
+    Route::post('/share/external', [\App\Http\Controllers\ShareController::class, 'external'])->middleware('throttle:60,1');
+
+    Route::patch('/conversations/{conversation}/pin', [\App\Http\Controllers\ConversationController::class, 'pin']);
+    Route::patch('/conversations/{conversation}/archive', [\App\Http\Controllers\ConversationController::class, 'archive']);
+    Route::delete('/conversations/{conversation}', [\App\Http\Controllers\ConversationController::class, 'clear']);
 });

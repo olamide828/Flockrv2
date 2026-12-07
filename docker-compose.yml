@@ -1,7 +1,7 @@
 # docker-compose.yml
 services:
   db:
-    image: pgvector/pgvector:pg18  # swap pg16 for your version
+    image: pgvector/pgvector:pg18  
     environment:
       POSTGRES_PASSWORD: postgres123
       POSTGRES_USER: postgres

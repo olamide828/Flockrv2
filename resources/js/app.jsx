@@ -7,6 +7,8 @@ import { createInertiaApp } from '@inertiajs/react'
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers'
 import SplashScreen from '@/Components/SplashScreen'
 import { useState } from 'react'
+import GlobalMessageToast from '@/Components/GlobalMessageToast'
+import NetworkStatus from '@/Components/NetworkStatus'
 
 axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest'
 axios.defaults.withCredentials = true
@@ -24,17 +26,16 @@ createInertiaApp({
     title: (title) => title ? `${title} · Flockr — Shop What You Watch` : 'Flockr — Shop What You Watch',
     resolve: (name) => resolvePageComponent(`./Pages/${name}.jsx`, import.meta.glob('./Pages/**/*.jsx')),
     setup({ el, App, props }) {
-        // If splash already shown this session, render app directly — no wrapper
+
         if (splashAlreadyShown) {
-            createRoot(el).render(<App {...props} />)
+            createRoot(el).render(<><App {...props} /><NetworkStatus /><GlobalMessageToast initialPage={props.initialPage} /></>)
             return
         }
 
-        // First visit — show splash then swap to app
         function Root() {
             const [done, setDone] = useState(false)
 
-            if (done) return <App {...props} />
+            if (done) return <><App {...props} /><NetworkStatus /><GlobalMessageToast initialPage={props.initialPage} /></>
 
             return (
                 <SplashScreen

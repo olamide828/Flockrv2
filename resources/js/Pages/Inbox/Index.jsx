@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
 import { firstChar } from '@/lib/initial'
 import BlockedAvatar from '@/Components/Media/BlockedAvatar'
 import { Head, usePage, router } from '@inertiajs/react'
@@ -7,11 +7,12 @@ import AppLayout from '@/Layouts/AppLayout'
 import axios from 'axios'
 import {
   RiSendPlaneFill, RiArrowLeftLine, RiChat1Line,
-  RiCheckDoubleLine, RiCheckLine, RiSearchLine,
+  RiCheckDoubleLine, RiCheckLine, RiSearchLine, RiArrowUpSLine, RiArrowDownSLine,
   RiCloseLine, RiMoreLine, RiAlertLine, RiProhibitedLine, RiBellLine,
-  RiVipDiamondLine, RiInboxUnarchiveLine, RiVerifiedBadgeFill,
+  RiVipDiamondLine, RiInboxUnarchiveLine, RiVerifiedBadgeFill, RiPushpinFill,
 } from 'react-icons/ri'
 import GlassHeader, { GlassIconBtn } from '@/Components/Chat/GlassHeader'
+import outbox from '@/lib/outbox'
 import GlassComposer, { GlassNotice } from '@/Components/Chat/GlassComposer'
 import { mergeIncoming, settleOptimistic, markFailed, markSending, isNetworkFailure, useElementHeight, usePolling } from '@/Components/Chat/useChatMessages'
 import OffPlatformWarningSheet from '@/Components/Chat/OffPlatformWarningSheet'
@@ -22,7 +23,12 @@ import ConversationStartCard from '@/Components/Chat/ConversationStartCard'
 import ConfirmModal from '@/Components/Community/ConfirmModal'
 import ChatBackgroundAnimation from '@/Components/Chat/ChatBackgroundAnimation'
 import ThemePickerModal from '@/Components/Chat/ThemePickerModal'
+import { resolveBubbleId } from '@/lib/bubbleStyles'
+import { setFollow } from '@/lib/followStore'
+import { FREE_THEME_IDS, LEGACY_THEME } from '@/lib/chatWallpapers'
 import ProPlansSheet from '@/Components/ProPlansSheet'
+import SwipeRow from '@/Components/Chat/SwipeRow'
+import StoryTray from '@/Components/Story/StoryTray'
 import ChatMessageBubble from '@/Components/Chat/ChatMessageBubble'
 import MediaComposerPreview from '@/Components/Chat/MediaComposerPreview'
 import InboxSidebarHeader from '@/Components/Inbox/InboxSidebarHeader'
@@ -197,6 +203,7 @@ function ReportModal({ user, onClose, onSubmit }) {
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
+  const [failed, setFailed] = useState(false)
 
   const REASONS = [
     'Spam or misleading content',
@@ -247,6 +254,7 @@ function ReportModal({ user, onClose, onSubmit }) {
                 </button>
               ))}
             </div>
+            {failed && <p style={{ color: '#f87171', fontSize: 13, textAlign: 'center', margin: '14px 0 0' }}>Couldn't submit your report. Please try again.</p>}
             <button onClick={handleSubmit} disabled={!reason || submitting} style={{ width: '100%', marginTop: 28, padding: '15px', background: reason ? '#ff5c00' : 'rgba(255,255,255,0.06)', border: 'none', borderRadius: 999, color: reason ? '#fff' : 'rgba(255,255,255,0.3)', fontSize: 15, fontWeight: 700, cursor: reason ? 'pointer' : 'default', opacity: submitting ? 0.7 : 1 }}>
               {submitting ? 'Submitting…' : 'Submit Report'}
             </button>
@@ -300,9 +308,15 @@ export default function Inbox({ conversations: initialConvs = [], blockedByMeIds
   const [userResults,    setUserResults]    = useState([])
   const [searchingUsers, setSearchingUsers] = useState(false)
   const [active,         setActive]         = useState(null)
+  const activeRef = useRef(null); activeRef.current = active
+  const [askConfirm, setAskConfirm] = useState(null)
   const [messages,       setMessages]       = useState([])
   const [msgSearch,      setMsgSearch]      = useState('')
   const [msgSearchOpen,  setMsgSearchOpen]  = useState(false)
+  const [matchIdx,       setMatchIdx]       = useState(0)
+  const [aiThinking,     setAiThinking]     = useState({})   // Chirp is writing a reply
+  const listRef  = useRef(null)
+  const prevTops = useRef({})
   const [body,           setBody]           = useState('')
   const [sending,        setSending]        = useState(false)
   const [loadingMsgs,    setLoadingMsgs]    = useState(false)
@@ -312,6 +326,7 @@ export default function Inbox({ conversations: initialConvs = [], blockedByMeIds
   const [notifUnread, setNotifUnread]   = useState(false)
 const [latestNotif, setLatestNotif]   = useState(null)
 const typingTimeoutRef = useRef(null)
+const typingClearRef = useRef({})
 const lastTypingSentRef = useRef(0)
 const [typingUsers, setTypingUsers] = useState({})
 const [mentionStart, setMentionStart] = useState(null)
@@ -334,6 +349,8 @@ const [deleteTarget, setDeleteTarget] = useState(null)
 const canUsePro = auth?.user?.role === 'seller' && auth?.user?.is_subscriber
 
 // ── Off-platform payment safety ────────────────────────────────────────────
+const [swipeOpen, setSwipeOpen] = useState(null)   // conversation id whose swipe actions are showing
+const [showArchived, setShowArchived] = useState(false)
 const [limitHit, setLimitHit] = useState({}) // { [conversationId]: true } once the server says the message-request limit is reached
 const [showWarningSheet, setShowWarningSheet]   = useState(false)
 const [warningKeyword, setWarningKeyword]       = useState(null)
@@ -401,17 +418,20 @@ const submitEdit = async () => {
 }
 
 
-const handleFollowFromChat = async () => {
+const handleFollowChange = (isFollowing) => {
     const other = otherUser(active)
     if (!other) return
-    setActive(prev => ({ ...prev, participants: prev.participants.map(p => p.id === other.id ? { ...p, i_follow_them: true } : p) }))
-    setConversations(prev => prev.map(c => c.id === active.id ? { ...c, participants: c.participants.map(p => p.id === other.id ? { ...p, i_follow_them: true } : p) } : c))
-    try {
-        await axios.post(`/api/users/${other.id}/follow`)
-    } catch {
-        setActive(prev => ({ ...prev, participants: prev.participants.map(p => p.id === other.id ? { ...p, i_follow_them: false } : p) }))
-        showToast('Failed to follow. Try again.', 'error')
-    }
+    const upd = (c) => ({ ...c, participants: c.participants.map(p => p.id === other.id ? { ...p, i_follow_them: isFollowing } : p) })
+    setActive(prev => prev ? upd(prev) : prev)
+    setConversations(prev => prev.map(c => c.id === active.id ? upd(c) : c))
+}
+
+const bubbleIdFor = (msg) => {
+    const sender = active?.participants?.find(p => p.id === msg.sender_id)
+    if (!sender) return 'classic'
+    const isMe = sender.id === auth?.user?.id
+    const pro = isMe ? canUsePro : (sender.role === 'seller' && !!sender.has_active_subscription_flag)
+    return resolveBubbleId(sender.conversation_bubble_style, pro)
 }
 
 const resolveActiveBackground = () => {
@@ -419,7 +439,7 @@ const resolveActiveBackground = () => {
     const me = active?.participants?.find(p => p.id === auth?.user?.id)
 
     if (canUsePro && me?.conversation_wallpaper_url) return { theme: 'off', wallpaperUrl: me.conversation_wallpaper_url }
-    if (canUsePro && me?.conversation_chat_theme && me.conversation_chat_theme !== 'off') return { theme: me.conversation_chat_theme, wallpaperUrl: null }
+    if (me?.conversation_chat_theme && me.conversation_chat_theme !== 'off' && (canUsePro || FREE_THEME_IDS.includes(LEGACY_THEME[me.conversation_chat_theme] || me.conversation_chat_theme))) return { theme: me.conversation_chat_theme, wallpaperUrl: null }
     if (other?.role === 'seller' && other?.has_active_subscription_flag) {
         if (other?.conversation_wallpaper_url) return { theme: 'off', wallpaperUrl: other.conversation_wallpaper_url }
         if (other?.conversation_chat_theme && other.conversation_chat_theme !== 'off') return { theme: other.conversation_chat_theme, wallpaperUrl: null }
@@ -427,16 +447,30 @@ const resolveActiveBackground = () => {
     return { theme: 'off', wallpaperUrl: null }
 }
 
-const broadcastTyping = () => {
+const broadcastTyping = (mode = 'typing') => {
     if (!active || !window.Echo) return
     const now = Date.now()
     if (now - lastTypingSentRef.current < 2000) return
     lastTypingSentRef.current = now
     try {
         window.Echo.private(`conversation.${active.id}`)
-            .whisper('typing', { user_id: auth.user.id })
+            .whisper('typing', { user_id: auth.user.id, mode })
     } catch {}
 }
+// while a voice note is being recorded, keep telling the other person ("recording audio…")
+const recTimerRef = useRef(null)
+const onRecordingChange = (on) => {
+    clearInterval(recTimerRef.current)
+    if (!on) { try { setTypingUsers(p => p) } catch {} ; return }
+    const ping = () => {
+        const a = activeRef.current
+        if (!a || !window.Echo) return
+        try { window.Echo.private(`conversation.${a.id}`).whisper('typing', { user_id: auth.user.id, mode: 'recording' }) } catch {}
+    }
+    ping()
+    recTimerRef.current = setInterval(ping, 2500)
+}
+useEffect(() => () => clearInterval(recTimerRef.current), [])
 
   const [blockedByMe,    setBlockedByMe]    = useState(() => {
     const m = {}; blockedByMeIds.forEach(id => { m[id] = true }); return m
@@ -480,8 +514,10 @@ const broadcastTyping = () => {
     }).catch(() => {})
 
     const handler = () => setNotifUnread(false)
+    const onCount = (e) => setNotifUnread((Number(e.detail) || 0) > 0)
     window.addEventListener('flockr:notif-read', handler)
-    return () => window.removeEventListener('flockr:notif-read', handler)
+    window.addEventListener('flockr:notif-count', onCount)
+    return () => { window.removeEventListener('flockr:notif-read', handler); window.removeEventListener('flockr:notif-count', onCount) }
 }, [auth?.user])
 
 
@@ -552,15 +588,14 @@ useEffect(() => {
 
             setTypingUsers(prev => ({
                 ...prev,
-                [conv.id]: true,
+                [conv.id]: e.mode === 'recording' ? 'recording' : true,
             }))
 
-            setTimeout(() => {
-                setTypingUsers(prev => ({
-                    ...prev,
-                    [conv.id]: false,
-                }))
-            }, 2000)
+            // one timer per chat, restarted by every whisper (recording whispers arrive every 2.5s)
+            clearTimeout(typingClearRef.current[conv.id])
+            typingClearRef.current[conv.id] = setTimeout(() => {
+                setTypingUsers(prev => ({ ...prev, [conv.id]: false }))
+            }, e.mode === 'recording' ? 4500 : 2500)
         })
 
         activeChannels.push(channel)
@@ -588,7 +623,9 @@ useEffect(() => {
                 ? data
                 : (data.data ?? [])
 
-            setMessages(msgs)
+            // bubbles still being sent from before you left this chat
+            const pend = outbox.pending(`dm:${active.id}`).filter(o => !msgs.some(m => m.id === o.id))
+            setMessages(pend.length ? [...msgs, ...pend] : msgs)
 
             setConversations(prev =>
                 prev.map(c =>
@@ -699,53 +736,70 @@ useEffect(() => {
   }, [userSearch])
 
   // Sends (or re-sends) one optimistic message. On no-internet / timeout / server error the bubble stays with a red Retry.
-  const deliver = async (opt, conv) => {
-    const p = opt._payload
+  const deliver = (opt, conv) => {
     const url = `/api/conversations/${conv.id}/messages`
-    try {
+    const run = async (o) => {
+      const p = o._payload
       let data
-      if (p.file) {
+      if (p.voice) {
+        const fd = new FormData()
+        fd.append('voice', p.voice)
+        fd.append('audio_duration', String(p.duration || 0))
+        if (p.waveform?.length) fd.append('waveform', JSON.stringify(p.waveform))
+        if (p.reply_to_id) fd.append('reply_to_id', p.reply_to_id)
+        fd.append('client_id', o.id)
+        ;({ data } = await axios.post(url, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }))
+      } else if (p.file) {
         const fd = new FormData()
         fd.append('media', p.file)
         if (p.body) fd.append('body', p.body)
         if (p.reply_to_id) fd.append('reply_to_id', p.reply_to_id)
-        fd.append('client_id', opt.id)
+        fd.append('client_id', o.id)
         ;({ data } = await axios.post(url, fd, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 }))
       } else {
-        ;({ data } = await axios.post(url, { body: p.body, reply_to_id: p.reply_to_id ?? null, client_id: opt.id }, { timeout: 20000 }))
+        ;({ data } = await axios.post(url, { body: p.body, reply_to_id: p.reply_to_id ?? null, client_id: o.id }, { timeout: 20000 }))
       }
-      setMessages(prev => settleOptimistic(prev, opt.id, data))
+      return data
+    }
+    // Runs outside this component: leaving the chat / page doesn't cancel it, and failures retry by themselves.
+    outbox.send(`dm:${conv.id}`, opt, run, { support: !!conv.is_support && !opt._payload.file && !opt._payload.voice })
+  }
+
+  // Listen to the outbox for as long as the Inbox is open (events for other chats still update the list).
+  useEffect(() => outbox.subscribe((ev) => {
+    if (!String(ev.scope).startsWith('dm:')) return
+    const convId = Number(String(ev.scope).slice(3))
+    const isActive = activeRef.current?.id === convId
+    if (ev.type === 'sending') { if (isActive) setMessages(prev => markSending(prev, ev.optId)) }
+    else if (ev.type === 'failed') { if (isActive) setMessages(prev => markFailed(prev, ev.optId)) }
+    else if (ev.type === 'done') {
+      const data = ev.data
+      if (isActive) setMessages(prev => prev.some(m => m.id === ev.optId) ? settleOptimistic(prev, ev.optId, data) : mergeIncoming(prev, data))
       setConversations(prev => {
-        const updated = prev.map(c => c.id === conv.id ? { ...c, last_message: data, unread_count: 0 } : c)
-        const found = updated.find(c => c.id === conv.id)
-        return found ? [found, ...updated.filter(c => c.id !== conv.id)] : updated
+        const updated = prev.map(c => c.id === convId ? { ...c, last_message: data, unread_count: 0 } : c)
+        const found = updated.find(c => c.id === convId)
+        return found ? [found, ...updated.filter(c => c.id !== convId)] : updated
       })
-      if (conv.is_support && !p.file) {
-        const countAtSend = messages.length + 1
+      if (ev.meta?.support) {
+        setAiThinking(prev => ({ ...prev, [convId]: true }))
+        setTimeout(() => setAiThinking(prev => ({ ...prev, [convId]: false })), 60000)
         setTimeout(() => {
-          axios.get(`/api/conversations/${conv.id}/messages`)
-            .then(({ data: all }) => setMessages(curr => (curr.length <= countAtSend ? (Array.isArray(all) ? all : (all.data ?? curr)) : curr)))
+          axios.get(`/api/conversations/${convId}/messages`)
+            .then(({ data: all }) => { if (activeRef.current?.id === convId) setMessages(curr => { const list = Array.isArray(all) ? all : (all.data ?? curr); return list.length > curr.filter(m => !String(m.id).startsWith('opt-')).length ? list : curr }) })
             .catch(() => {})
         }, 6000)
       }
-    } catch (err) {
-      if (err.response?.status === 403 && err.response.data?.request_limit_reached) {
-        // Out of message-request messages: drop the bubble, hide the input (see the composer area below)
-        setMessages(prev => prev.filter(m => m.id !== opt.id))
-        setLimitHit(prev => ({ ...prev, [conv.id]: true }))
-      } else if (isNetworkFailure(err)) {
-        setMessages(prev => markFailed(prev, opt.id))
-      } else {
-        setMessages(prev => prev.filter(m => m.id !== opt.id))
-        showToast(err.response?.data?.message ?? 'Could not send that message.', 'error')
-      }
+    } else if (ev.type === 'dropped') {
+      if (isActive) setMessages(prev => prev.filter(m => m.id !== ev.optId))
+      if (ev.status === 403 && ev.data?.request_limit_reached) setLimitHit(prev => ({ ...prev, [convId]: true }))
+      else showToast(ev.message ?? 'Could not send that message.', 'error')
     }
-  }
+  }), [])
 
   const retrySend = (msg) => {
     if (!active || !msg?._payload) return
     setMessages(prev => markSending(prev, msg.id))
-    deliver(msg, active)
+    if (outbox.has(msg.id)) outbox.retry(msg.id); else deliver(msg, active)
   }
 
   const sendMessage = async (e) => {
@@ -760,6 +814,16 @@ useEffect(() => {
     setBody('')
     setReplyingTo(null)
     if (inputRef.current) inputRef.current.style.height = 'auto'
+    deliver(optimistic, active)
+  }
+
+  const sendVoice = async (file, duration, waveform) => {
+    if (!active) return
+    const other = otherUser(active)
+    if (other && (blockedByMe[other.id] || blockedByOther[other.id])) return
+    const optimistic = { id: `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, sender_id: auth.user.id, body: '', media_url: URL.createObjectURL(file), media_type: 'audio', audio_duration: duration, waveform, created_at: new Date().toISOString(), _optimistic: true, sender: auth.user, _payload: { voice: file, duration, waveform, reply_to_id: replyingTo?.id ?? null } }
+    setMessages(prev => [...prev, optimistic])
+    setReplyingTo(null)
     deliver(optimistic, active)
   }
 
@@ -842,7 +906,7 @@ const dismissRequestSheet = () => {
     try {
       const { data } = await axios.post(`/api/users/${other.id}/block`)
       setBlockedByMe(prev => ({ ...prev, [other.id]: data.blocked }))
-    } catch { alert('Failed. Try again.') }
+    } catch { showToast('Could not do that. Try again.', 'error') }
   }
 
    const handleReport = async (reason) => {
@@ -950,17 +1014,91 @@ const dismissRequestSheet = () => {
 
   const isEffectivelyBlocked = (userId) => !!blockedByMe[userId] || !!blockedByOther[userId]
 
+  const archiveConv = async (conv) => {
+    const want = !conv.is_archived
+    try {
+      await axios.patch(`/api/conversations/${conv.id}/archive`, { archived: want })
+      setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, is_archived: want } : c))
+      if (want && active?.id === conv.id) setActive(null)
+      showToast(want ? 'Chat archived' : 'Chat moved back to your inbox')
+    } catch { showToast('Could not archive that chat.', 'error') }
+  }
+  const pinConv = async (conv) => {
+    const want = !conv.is_pinned
+    const patch = (on, at, arch) => setConversations(prev => prev.map(c => c.id === conv.id ? { ...c, is_pinned: on, pinned_at: at, is_archived: arch } : c))
+    patch(want, want ? new Date().toISOString() : null, want ? false : conv.is_archived)   // instant
+    if (want) listRef.current?.parentElement?.scrollTo?.({ top: 0, behavior: 'smooth' })
+    try {
+      await axios.patch(`/api/conversations/${conv.id}/pin`, { pinned: want })
+    } catch (e) {
+      patch(!!conv.is_pinned, conv.pinned_at ?? null, conv.is_archived)
+      showToast(e?.response?.data?.message ?? 'Could not pin that chat.', 'error')
+    }
+  }
+  const blockFromList = async (conv) => {
+    const other = otherUser(conv)
+    if (!other) return
+    const was = !!blockedByMe[other.id]
+    if (!was) { setAskConfirm({ title: `Block ${other.name}?`, message: "They won't be able to message you.", confirmLabel: 'Block', run: () => doBlock(other) }); return }
+    doBlock(other)
+  }
+  const doBlock = async (other) => {
+    try {
+      const { data } = await axios.post(`/api/users/${other.id}/block`)
+      setBlockedByMe(prev => ({ ...prev, [other.id]: data.blocked }))
+      showToast(data.blocked ? `${other.name} blocked` : `${other.name} unblocked`)
+    } catch { showToast('Could not do that. Try again.', 'error') }
+  }
+  const deleteConv = async (conv) => {
+    setAskConfirm({ title: 'Delete this chat?', message: 'It disappears from your inbox only. The other person keeps their copy.', confirmLabel: 'Delete', run: () => doDeleteConv(conv) })
+  }
+  const doDeleteConv = async (conv) => {
+    try {
+      await axios.delete(`/api/conversations/${conv.id}`)
+      setConversations(prev => prev.filter(c => c.id !== conv.id))
+      if (active?.id === conv.id) setActive(null)
+      showToast('Chat deleted')
+    } catch { showToast('Could not delete that chat.', 'error') }
+  }
+
   const filteredConvs = convSearch.trim()
     ? conversations.filter(c => {
         const other = otherUser(c)
         if (other && isEffectivelyBlocked(other.id)) return false
         return other?.name?.toLowerCase().includes(convSearch.toLowerCase()) || other?.username?.toLowerCase().includes(convSearch.toLowerCase())
     })
-    : conversations
+    : conversations.filter(c => showArchived ? !!c.is_archived : !c.is_archived)
+  const pinSort = (a, b) => (b.is_support ? 1 : 0) - (a.is_support ? 1 : 0) || (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0) || (a.is_pinned && b.is_pinned ? String(b.pinned_at).localeCompare(String(a.pinned_at)) : 0)
+  const archivedCount = conversations.filter(c => c.is_archived).length
 
-  const filteredMsgs = msgSearch.trim()
-    ? messages.filter(m => m.body?.toLowerCase().includes(msgSearch.toLowerCase()))
-    : messages
+  // Searching keeps the whole conversation visible; matches are highlighted and the arrows jump between them.
+  const filteredMsgs = messages
+  const qLower = msgSearch.trim().toLowerCase()
+  const matchIds = qLower ? messages.filter(m => m.body && !m.is_deleted && m.body.toLowerCase().includes(qLower)).map(m => m.id) : []
+  const goToMatch = (idx) => {
+    if (!matchIds.length) return
+    const i = (idx + matchIds.length) % matchIds.length
+    setMatchIdx(i)
+    requestAnimationFrame(() => document.querySelector(`[data-msg-id="${matchIds[i]}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  }
+  useEffect(() => {
+    const last = messages[messages.length - 1]
+    if (active?.id && aiThinking[active.id] && last && last.sender_id !== auth?.user?.id && !String(last.id).startsWith('opt-')) setAiThinking(prev => ({ ...prev, [active.id]: false }))
+  }, [messages, active?.id])
+  const matchKey = matchIds.join(',')
+  useEffect(() => { if (matchIds.length) goToMatch(matchIds.length - 1); else setMatchIdx(0) }, [qLower, matchKey])
+
+  // Smoothly slide chat rows when the order changes (e.g. a chat gets pinned to the top)
+  const rowOrder = [...filteredConvs].sort(pinSort).map(c => c.id).join(',')
+  useLayoutEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    el.querySelectorAll('[data-conv-id]').forEach(n => {
+      const id = n.dataset.convId, top = n.offsetTop, prev = prevTops.current[id]
+      if (prev != null && prev !== top && n.animate) n.animate([{ transform: `translateY(${prev - top}px)` }, { transform: 'none' }], { duration: 340, easing: 'cubic-bezier(.2,.8,.2,1)' })
+      prevTops.current[id] = top
+    })
+  }, [rowOrder])
 
   const isMine     = (msg) => msg.sender_id === auth?.user?.id
 
@@ -1040,6 +1178,8 @@ const dismissRequestSheet = () => {
     onSelectWallpaper={(id, url) => {
         setActive(prev => ({ ...prev, participants: prev.participants.map(p => p.id === auth?.user?.id ? { ...p, conversation_wallpaper_url: url, conversation_chat_theme: 'off' } : p) }))
     }}
+    currentBubble={active.participants?.find(p => p.id === auth?.user?.id)?.conversation_bubble_style ?? 'classic'}
+    onSelectBubble={(style) => setActive(prev => ({ ...prev, participants: prev.participants.map(p => p.id === auth?.user?.id ? { ...p, conversation_bubble_style: style } : p) }))}
     canUsePro={canUsePro}
     userRole={auth?.user?.role}
     onSelectTheme={(theme) => {
@@ -1085,6 +1225,8 @@ const dismissRequestSheet = () => {
         />
     )
 })()}
+
+{askConfirm && <ConfirmModal title={askConfirm.title} message={askConfirm.message} confirmLabel={askConfirm.confirmLabel} danger onConfirm={askConfirm.run} onClose={() => setAskConfirm(null)} />}
 
 {deleteTarget && (
     <ConfirmModal
@@ -1158,6 +1300,13 @@ const dismissRequestSheet = () => {
 
 
           <div style={{ flex: 1, overflowY: 'auto', scrollbarWidth: 'none' }}>
+            <div ref={listRef} style={{ position: 'relative' }}>
+            {!convSearch.trim() && !showArchived && <StoryTray />}
+            {!convSearch.trim() && (archivedCount > 0 || showArchived) && (
+              <button onClick={() => setShowArchived(v => !v)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '12px 20px', background: 'none', border: 'none', borderBottom: '1px solid rgba(255,255,255,0.04)', color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: 700, cursor: 'pointer', textAlign: 'left' }}>
+                <RiInboxUnarchiveLine size={18} />{showArchived ? 'Back to chats' : `Archived (${archivedCount})`}
+              </button>
+            )}
             {filteredConvs.length === 0 && !starting && (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60%', gap: 12, padding: '0 32px', textAlign: 'center' }}>
                 <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><RiChat1Line size={24} color="rgba(255,255,255,0.2)" /></div>
@@ -1165,7 +1314,7 @@ const dismissRequestSheet = () => {
                 <p style={{ color: 'rgba(255,255,255,0.35)', fontSize: 12, margin: 0, lineHeight: 1.5 }}>Search for someone above to start chatting.</p>
               </div>
             )}
-            {filteredConvs.map(conv => {
+            {[...filteredConvs].sort(pinSort).map(conv => {
               const other    = otherUser(conv)
               const isAct    = active?.id === conv.id
               const unread   = conv.unread_count ?? 0
@@ -1174,7 +1323,11 @@ const dismissRequestSheet = () => {
               const displayName = blocked ? 'Unknown User' : (other?.name ?? '')
 
               return (
-                <button key={conv.id} onClick={() => setActive(conv)} className={`conv-item ${isAct ? 'conv-item-active' : ''}`}
+                <div key={conv.id} data-conv-id={conv.id}>
+                <SwipeRow open={swipeOpen === conv.id} onOpenChange={(o) => setSwipeOpen(o ? conv.id : (swipeOpen === conv.id ? null : swipeOpen))}
+                  archived={!!conv.is_archived} pinned={!!conv.is_pinned} canPin={!conv.is_archived && !conv.is_support} onPin={() => pinConv(conv)} blocked={iBlocked} canBlock={!!other && !conv.is_support}
+                  onArchive={() => archiveConv(conv)} onBlock={() => blockFromList(conv)} onDelete={() => deleteConv(conv)}>
+                <button onClick={() => setActive(conv)} className={`conv-item ${isAct ? 'conv-item-active' : ''}`}
                   style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '12px 20px', background: 'none', border: 'none', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.04)', textAlign: 'left' }}>
                   <div style={{ position: 'relative', flexShrink: 0 }}>
                     <Avatar user={other} size={48} showStatus={!blocked && statusVisible(conv, other)} isBlocked={blocked} />
@@ -1191,6 +1344,7 @@ const dismissRequestSheet = () => {
   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</span>
   {!blocked && other?.is_verified && <RiVerifiedBadgeFill size={12} color="#FF6B35" style={{ flexShrink: 0 }} />}
 </p>
+    {conv.is_pinned && <RiPushpinFill size={12} color="rgba(255,255,255,0.45)" style={{ marginLeft: 6, flexShrink: 0, transform: 'rotate(35deg)' }} />}
     {conv.is_support && (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, padding: '1px 7px', borderRadius: 999, background: 'rgba(255,107,53,0.15)', color: '#FF6B35', fontSize: 9, fontWeight: 800, marginLeft: 6, flexShrink: 0 }}>
        Flockr AI 
@@ -1209,6 +1363,7 @@ const dismissRequestSheet = () => {
         gap: 4,
         height: 14,
     }}>
+        {typingUsers[conv.id] === 'recording' && <span style={{ color: '#34d399', fontSize: 12, marginRight: 4 }}>recording audio</span>}
         <span style={dotStyle(0)} />
         <span style={dotStyle(1)} />
         <span style={dotStyle(2)} />
@@ -1218,8 +1373,11 @@ const dismissRequestSheet = () => {
 </p>
                   </div>
                 </button>
+                </SwipeRow>
+                </div>
               )
             })}
+            </div>
           </div>
         </div>
 
@@ -1249,18 +1407,16 @@ const dismissRequestSheet = () => {
                 {/* Messages scroll under the floating glass header and composer */}
                 <div style={{ position: 'absolute', inset: 0, overflowY: 'auto', padding: `${headerH + 12}px 16px ${composerH + 12}px`, scrollbarWidth: 'none', display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {loadingMsgs && <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}><div style={{ width: 24, height: 24, border: '2px solid rgba(255,255,255,0.1)', borderTopColor: '#ff5c00', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} /></div>}
-{!loadingMsgs && filteredMsgs.length === 0 && (
-  <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '48px 0' }}>
-    {msgSearch ? (
-      <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: 13 }}>No messages matching "{msgSearch}"</p>
-    ) : (
-      <ConversationStartCard
-          other={otherUser(active)}
-          following={otherUser(active)?.i_follow_them}
-          onFollow={handleFollowFromChat}
-      />
-    )}
-  </div>
+{!loadingMsgs && (
+  <ConversationStartCard
+      other={otherUser(active)}
+      following={otherUser(active)?.i_follow_them}
+      onFollowChange={handleFollowChange}
+      startedAt={active?.created_at ?? messages[0]?.created_at}
+  />
+)}
+{!loadingMsgs && msgSearch.trim() && matchIds.length === 0 && (
+  <p style={{ textAlign: 'center', color: 'rgba(255,255,255,0.3)', fontSize: 13, margin: '8px 0' }}>No messages matching "{msgSearch}"</p>
 )}
   {filteredMsgs.map((msg, i) => {
     const mine = isMine(msg)
@@ -1271,8 +1427,10 @@ const dismissRequestSheet = () => {
     const prevDate = i > 0 && filteredMsgs[i-1].created_at ? new Date(filteredMsgs[i-1].created_at).toDateString() : null
     const showDate = i === 0 || msgDate !== prevDate
 
+    const isMatch = matchIds.includes(msg.id)
+    const isCurrent = isMatch && matchIds[matchIdx] === msg.id
     return (
-        <div key={msg.id}>
+        <div key={msg.id} data-msg-id={msg.id} style={isMatch ? { borderRadius: 14, background: isCurrent ? 'rgba(250,204,21,0.16)' : 'rgba(250,204,21,0.06)', transition: 'background .2s' } : undefined}>
             {showDate && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 8px', padding: '0 4px' }}>
                     <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.06)' }} />
@@ -1282,21 +1440,23 @@ const dismissRequestSheet = () => {
             )}
             <ChatMessageBubble
               msg={msg} mine={mine} showName={false}
+              bubbleId={bubbleIdFor(msg)} query={msgSearch} matchCurrent={isCurrent}
               showAv={showAvatar(filteredMsgs, i)} avatarUser={other} fmtTime={fmtTime}
               onOpenLightbox={openLightbox} onPressAction={handlePressAction}
-              onRetry={() => retrySend(msg)} myId={auth?.user?.id}
+              onRetry={() => retrySend(msg)} myId={auth?.user?.id} conversationId={active?.id}
             />
 
         </div>
     )
 })}
 
-{typingUsers[active?.id] && (
+{(typingUsers[active?.id] || (active?.is_support && aiThinking[active?.id])) && (
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, justifyContent: 'flex-start', marginTop: 8 }}>
         <div style={{ width: 28, flexShrink: 0 }}>
             <Avatar user={other} size={28} isBlocked={blocked} />
         </div>
         <div style={{ padding: '10px 14px', background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '4px 18px 18px 18px', display: 'flex', alignItems: 'center', gap: 4 }}>
+            {typingUsers[active?.id] === 'recording' && <span style={{ color: '#34d399', fontSize: 12, marginRight: 4 }}>recording audio</span>}
             <span style={dotStyle(0)} />
             <span style={dotStyle(1)} />
             <span style={dotStyle(2)} />
@@ -1339,12 +1499,14 @@ const dismissRequestSheet = () => {
                     {msgSearchOpen && (
                       <div style={{ position: 'relative' }}>
                         <RiSearchLine size={14} color="rgba(255,255,255,0.4)" style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', zIndex: 1 }} />
-                        <input autoFocus value={msgSearch} onChange={e => setMsgSearch(e.target.value)} placeholder="Search in conversation..." className="search-inp" style={{ background: 'rgba(30,30,32,0.5)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', borderRadius: 999 }} />
+                        <input autoFocus value={msgSearch} onChange={e => setMsgSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); goToMatch(matchIdx + (e.shiftKey ? 1 : -1)) } }} placeholder="Search in conversation..." className="search-inp" style={{ background: 'rgba(30,30,32,0.5)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)', borderRadius: 999, paddingRight: msgSearch ? 138 : 14 }} />
                         {msgSearch && (
-                          <>
-                            <span style={{ position: 'absolute', right: 36, top: '50%', transform: 'translateY(-50%)', color: 'rgba(255,255,255,0.4)', fontSize: 11 }}>{filteredMsgs.length} result{filteredMsgs.length !== 1 ? 's' : ''}</span>
-                            <button onClick={() => setMsgSearch('')} style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.4)', display: 'flex' }}><RiCloseLine size={14} /></button>
-                          </>
+                          <div style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', display: 'flex', alignItems: 'center', gap: 2 }}>
+                            <span style={{ color: 'rgba(255,255,255,0.5)', fontSize: 11, marginRight: 4, minWidth: 30, textAlign: 'right' }}>{matchIds.length ? `${matchIdx + 1}/${matchIds.length}` : '0'}</span>
+                            <button type="button" aria-label="Previous result" disabled={!matchIds.length} onClick={() => goToMatch(matchIdx - 1)} style={{ width: 26, height: 26, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.08)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: matchIds.length ? 1 : 0.35 }}><RiArrowUpSLine size={18} /></button>
+                            <button type="button" aria-label="Next result" disabled={!matchIds.length} onClick={() => goToMatch(matchIdx + 1)} style={{ width: 26, height: 26, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,0.08)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: matchIds.length ? 1 : 0.35 }}><RiArrowDownSLine size={18} /></button>
+                            <button type="button" aria-label="Clear search" onClick={() => setMsgSearch('')} style={{ width: 26, height: 26, background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><RiCloseLine size={15} /></button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -1357,15 +1519,16 @@ const dismissRequestSheet = () => {
                   onChange={setBody}
                   onSubmit={sendMessage}
                   onPickMedia={selectMedia}
+                  onVoice={editingMsg ? undefined : sendVoice}
+                  onRecordingChange={onRecordingChange}
+                  mentions={!!active?.is_support}
+                  onVoiceError={(m) => showToast(m, 'error')}
                   inputRef={inputRef}
                   mediaInputRef={mediaInputRef}
                   sending={sending}
                   placeholder="Message"
-                  onInputExtra={(e) => { broadcastTyping(); detectMention(e.target.value, e.target.selectionStart) }}
+                  onInputExtra={() => broadcastTyping()}
                   top={<>
-                    {mentionQuery !== null && !iBlocked && !theyBlocked && (
-                      <MentionAutocomplete initialQuery={mentionQuery} onSelect={selectMention} onClose={() => { setMentionStart(null); setMentionQuery(null) }} />
-                    )}
                     {pendingMedia && !iBlocked && !theyBlocked && (
                       <MediaComposerPreview file={pendingMedia.file} previewUrl={pendingMedia.previewUrl} caption={pendingCaption} onCaptionChange={setPendingCaption} onSend={confirmSendMedia} onCancel={() => setPendingMedia(null)} sending={sendingMedia} />
                     )}

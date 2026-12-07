@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react'
+import { Head, Link } from '@inertiajs/react'
 import AdminShell from '@/Components/Admin/AdminShell'
 import { PageHeader, Tabs } from '@/Components/Admin/ui'
 import axios from 'axios'

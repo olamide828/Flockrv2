@@ -24,7 +24,7 @@ export default function TrustScoreModal({ sellerId, onClose }) {
     useEffect(() => {
         axios.get(`/api/sellers/${sellerId}/trust`)
             .then(({ data }) => setData(data))
-            .catch(() => setError('Could not load trust info right now.'))
+            .catch(() => setError('Could not load trust info right now. \n This could be a network error or an unauthenticated request'))
             .finally(() => setLoading(false))
     }, [sellerId])
 

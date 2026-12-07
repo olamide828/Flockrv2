@@ -6,7 +6,6 @@ import { useToast } from '@/Components/Toast';
 
 const QUICK = [5, 10, 25, 50];
 
-/** Bottom sheet where a seller adds stock. Calls onDone(newStock) after success. */
 export function RestockSheet({ product, onClose, onDone }) {
     const { showToast, ToastComponent } = useToast();
     const [qty, setQty] = useState('10');
@@ -33,7 +32,6 @@ export function RestockSheet({ product, onClose, onDone }) {
         }
     };
 
-    // Rendered into <body> so no parent (e.g. the ProductEdit page) can trap it underneath the bottom nav
     const sheet = (
         <div style={{ position: 'fixed', inset: 0, zIndex: 10000, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
             <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,.75)', backdropFilter: 'blur(8px)' }} />
@@ -96,7 +94,7 @@ export function RestockSheet({ product, onClose, onDone }) {
     return typeof document !== 'undefined' ? createPortal(sheet, document.body) : sheet;
 }
 
-/** Drop-in button: <RestockButton product={p} onDone={(stock)=>…} /> */
+
 export default function RestockButton({ product, onDone, compact = false, style }) {
     const [open, setOpen] = useState(false);
     const out = Number(product.stock_quantity) <= 0;

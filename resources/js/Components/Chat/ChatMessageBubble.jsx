@@ -1,10 +1,25 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import RoomMediaPlayer from '@/Components/Community/RoomMediaPlayer'
 import ProductCard from '@/Components/Product/ProductCard'
-import { RiRestartLine } from 'react-icons/ri'
+import { RiRestartLine, RiPlayCircleFill, RiArticleLine, RiMusic2Fill, RiTeamFill, RiShoppingBag3Line, RiChat3Line, RiHistoryLine } from 'react-icons/ri'
+
+const KIND = { video: 'video', post: 'post', product: 'product', profile: 'profile', room: 'room', sound: 'sound', comment: 'comment', story: 'story' }
+const ratioOf = (t) => t === 'video' ? '9 / 12' : t === 'story' ? '9 / 13' : (t === 'profile' || t === 'sound') ? '1 / 1' : t === 'room' ? '16 / 7' : t === 'product' ? '1 / 1' : '16 / 10'
+const FallbackIcon = ({ t }) => t === 'sound' ? <RiMusic2Fill size={40} /> : t === 'room' ? <RiTeamFill size={40} /> : t === 'product' ? <RiShoppingBag3Line size={40} /> : t === 'comment' ? <RiChat3Line size={40} /> : t === 'story' ? <RiHistoryLine size={40} /> : <RiArticleLine size={40} />
+import { router } from '@inertiajs/react'
+import AudioBubble from '@/Components/Chat/AudioBubble'
 import Ticks, { tickState } from '@/Components/Chat/Ticks'
-import { ReactionChips } from '@/Components/Chat/MessageActionMenu'
+import { ReactionChips, ReactionSheet } from '@/Components/Chat/MessageActionMenu'
 import MentionText from '@/Components/Common/MentionText'
+import { bubbleBox } from '@/lib/bubbleStyles'
+
+function highlightText(text, q, current) {
+    const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return String(text).split(new RegExp(`(${esc})`, 'ig')).map((part, i) =>
+        part.toLowerCase() === q.toLowerCase()
+            ? <mark key={i} style={{ background: current ? '#FACC15' : 'rgba(250,204,21,0.55)', color: '#111', borderRadius: 4, padding: '0 2px' }}>{part}</mark>
+            : part)
+}
 
 function renderMessageBody(text) {
     return <MentionText text={text} linkStyle={{ fontWeight: 700 }} />
@@ -21,7 +36,9 @@ export function RetryIcon({ onRetry }) {
     )
 }
 
-export default function ChatMessageBubble({ msg, mine, showName, showAv, avatarUser, fmtTime, onOpenLightbox, onPressAction, onRetry, myId, showTicks = true }) {
+export default function ChatMessageBubble({ msg, mine, showName, showAv, avatarUser, fmtTime, onOpenLightbox, onPressAction, onRetry, myId, showTicks = true, conversationId, bubbleId = 'classic', query = '', matchCurrent = false }) {
+    const [rxOpen, setRxOpen] = useState(false)
+    const bodyNode = (t) => query.trim() ? highlightText(t, query.trim(), matchCurrent) : renderMessageBody(t)
     const swipeRef = useRef({})
     const pressTimer = useRef(null)
     const contentRef = useRef(null)
@@ -89,14 +106,42 @@ export default function ChatMessageBubble({ msg, mine, showName, showAv, avatarU
                     <div style={{ padding: '9px 14px', background: 'rgba(255,255,255,0.04)', border: '1px dashed rgba(255,255,255,0.12)', borderRadius: mine ? '18px 5px 5px 18px' : '5px 18px 18px 5px', color: 'rgba(255,255,255,0.35)', fontSize: 13, fontStyle: 'italic' }}>
                         This message was deleted
                     </div>
+                ) : msg.media_type === 'audio' && msg.media_url ? (
+                    <div className="bb-anim" style={{ padding: '8px 12px', ...bubbleBox(bubbleId, mine) }}>
+                        <AudioBubble src={msg.media_url} duration={msg.audio_duration} mine={mine} waveform={msg.waveform} />
+                    </div>
+                ) : msg.shared ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: '100%' }}>
+                        <button type="button"
+                            disabled={msg.shared.available === false}
+                            onClick={(e) => { e.stopPropagation(); if (msg.shared.url && !msg._optimistic) router.visit(`${msg.shared.url}${msg.shared.type === 'video' && conversationId ? `?from=chat&c=${conversationId}` : ''}`) }}
+                            style={{ width: 230, padding: 0, textAlign: 'left', cursor: msg.shared.available === false ? 'default' : 'pointer', borderRadius: 18, overflow: 'hidden', color: '#fff', background: 'rgba(255,255,255,0.10)', border: mine ? '1px solid rgba(255,190,150,0.45)' : '1px solid rgba(255,255,255,0.16)', backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}>
+                            {msg.shared.available === false ? (
+                                <div style={{ padding: '18px 14px', fontSize: 13, opacity: 0.7 }}>This {KIND[msg.shared.type] ?? 'item'} is no longer available.</div>
+                            ) : (
+                                <>
+                                    <div style={{ position: 'relative', width: '100%', aspectRatio: ratioOf(msg.shared.type), background: msg.shared.type === 'story' && msg.shared.bg ? msg.shared.bg : (msg.shared.type === 'room' ? 'linear-gradient(135deg,#3b1d12,#1a1a1a)' : '#1a1a1a') }}>
+                                        {msg.shared.thumbnail
+                                            ? <img src={msg.shared.thumbnail} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+                                            : <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4 }}><FallbackIcon t={msg.shared.type} /></span>}
+                                        {msg.shared.type === 'video' && <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><RiPlayCircleFill size={48} color="rgba(255,255,255,0.9)" /></span>}
+                                    </div>
+                                    <div style={{ padding: '8px 12px 10px' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                                            {msg.shared.owner?.avatar_url && <img src={msg.shared.owner.avatar_url} alt="" style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }} />}
+                                            <span style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{msg.shared.owner?.name || 'Flockr'}</span>
+                                        </div>
+                                        {msg.shared.type === 'comment' && <div style={{ fontSize: 10, fontWeight: 800, letterSpacing: 0.5, color: '#FF6B35', marginBottom: 2 }}>COMMENT</div>}
+                                        {msg.shared.subtitle && msg.shared.type !== 'comment' && msg.shared.type !== 'story' && <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{msg.shared.subtitle}</div>}
+                                        {msg.shared.title && <div style={{ fontSize: 12, opacity: 0.75, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{msg.shared.title}</div>}
+                                    </div>
+                                </>
+                            )}
+                        </button>
+                        {msg.body ? <div className="bb-anim" style={{ padding: '9px 14px', fontSize: 14, overflowWrap: 'anywhere', ...bubbleBox(bubbleId, mine) }}>{bodyNode(msg.body)}</div> : null}
+                    </div>
                 ) : msg.media_url ? (
-                    <div style={{
-                        background: 'rgba(255,255,255,0.10)', backdropFilter: 'blur(20px) saturate(180%)', WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-                        border: '1px solid rgba(255,255,255,0.22)',
-                        borderRadius: mine ? `22px ${showName ? 22 : 8}px 8px 22px` : `${showName ? 22 : 8}px 22px 22px 8px`,
-                        boxShadow: '0 8px 28px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.25)',
-                        overflow: 'hidden', color: '#fff', fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word',
-                    }}>
+                    <div className="bb-anim" style={{ overflow: 'hidden', fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word', ...bubbleBox(bubbleId, mine) }}>
                         <div onClick={() => onOpenLightbox(msg)} style={{ cursor: 'pointer', width: 220, height: 220, overflow: 'hidden' }}>
                             {msg.media_type === 'video'
                                 ? <RoomMediaPlayer src={msg.media_url} maxHeight={220} />
@@ -107,16 +152,8 @@ export default function ChatMessageBubble({ msg, mine, showName, showAv, avatarU
                     </div>
                 ) : (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxWidth: '100%' }}>
-        <div style={{
-            padding: '9px 14px',
-            background: mine ? 'linear-gradient(135deg, rgba(255,107,53,0.88), rgba(255,92,0,0.72))' : 'rgba(255,255,255,0.10)',
-            backdropFilter: 'blur(18px) saturate(170%)', WebkitBackdropFilter: 'blur(18px) saturate(170%)',
-            border: mine ? '1px solid rgba(255,190,150,0.35)' : '1px solid rgba(255,255,255,0.16)',
-            borderRadius: mine ? `18px ${showName ? 18 : 5}px 5px 18px` : `${showName ? 18 : 5}px 18px 18px 5px`,
-            color: '#fff', fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word', overflow: 'hidden',
-            boxShadow: mine ? '0 6px 20px rgba(255,92,0,0.28), inset 0 1px 0 rgba(255,255,255,0.28)' : '0 6px 20px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.14)',
-        }}>
-            <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{renderMessageBody(msg.body)}</p>
+        <div className="bb-anim" style={{ padding: '9px 14px', fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word', overflow: 'hidden', ...bubbleBox(bubbleId, mine) }}>
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{bodyNode(msg.body)}</p>
         </div>
 
         {msg.suggested_products?.length > 0 && (
@@ -132,7 +169,10 @@ export default function ChatMessageBubble({ msg, mine, showName, showAv, avatarU
 )}
 
                 {!msg.is_deleted && msg.reactions?.length > 0 && (
-                    <ReactionChips reactions={msg.reactions} myId={myId} mine={mine} onToggle={(emoji) => onPressAction('react', msg, emoji)} />
+                    <ReactionChips reactions={msg.reactions} myId={myId} mine={mine} onOpen={() => setRxOpen(true)} />
+                    )}
+                    {rxOpen && (
+                        <ReactionSheet reactions={msg.reactions} myId={myId} people={avatarUser?.id ? { [avatarUser.id]: avatarUser.name } : {}} onRemoveMine={(emoji) => onPressAction('react', msg, emoji)} onClose={() => setRxOpen(false)} />
                 )}
 
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: msg._failed ? '#f87171' : 'rgba(255,255,255,0.35)', fontSize: 10, padding: mine ? '0 4px 0 0' : '0 0 0 4px' }}>

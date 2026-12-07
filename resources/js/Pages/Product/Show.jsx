@@ -41,7 +41,9 @@ import {
     RiMapPinLine,
     RiGiftLine,
     RiSecurePaymentLine,
+    RiShareForwardLine,
 } from 'react-icons/ri';
+import ShareProductSheet from '@/Components/Product/ShareProductSheet';
 import VerifiedBadge from '@/Components/VerifiedBadge';
 
 // ── Star picker ───────────────────────────────────────────────────────────────
@@ -500,6 +502,7 @@ export default function ProductShow({ product, similarProducts = [], reviews = [
         catch { return 'description'; }
     });
     const [sellerProducts, setSellerProducts] = useState([]);
+    const [showShare, setShowShare] = useState(false);
     const [lightboxOpen,   setLightboxOpen]   = useState(false);
     const [lightboxIdx,    setLightboxIdx]    = useState(0);
     const [summary,        setSummary]        = useState(product.ai_description ?? '');
@@ -663,6 +666,7 @@ const totalPrice = (effectivePrice * quantity).toLocaleString();
                 </div>
             )}
 
+            {showShare && <ShareProductSheet product={product} onClose={() => setShowShare(false)} />}
             <div className="scroll-hidden bg-flockr-black h-screen overflow-y-auto">
                 {/* Top bar */}
                 <div className="bg-flockr-black/90 sticky top-0 z-20 flex items-center gap-3 border-b border-white/[0.06] px-4 py-3 backdrop-blur-md">
@@ -670,6 +674,9 @@ const totalPrice = (effectivePrice * quantity).toLocaleString();
                         <RiArrowLeftLine size={20} />
                     </button>
                     <h1 className="font-display flex-1 truncate text-sm font-bold text-white">{product.name}</h1>
+                    <button onClick={() => setShowShare(true)} className="rounded-full p-2 transition-colors hover:bg-white/[0.06]" aria-label="Share">
+                        <RiShareForwardLine size={20} className="text-flockr-muted" />
+                    </button>
                     <button onClick={handleSave} className="rounded-full p-2 transition-colors hover:bg-white/[0.06]">
                         {saved ? <RiBookmarkFill size={20} color="#FBBF24" /> : <RiBookmarkLine size={20} className="text-flockr-muted" />}
                     </button>

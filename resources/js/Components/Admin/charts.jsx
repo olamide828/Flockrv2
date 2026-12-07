@@ -1,4 +1,4 @@
-// Dependency-free SVG charts for the admin. Palette = validated categorical order (dark surface).
+
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 export const SERIES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
@@ -37,10 +37,7 @@ export function Legend({ items }) {
   )
 }
 
-/**
- * series: [{ name, color?, data: [{ x: 'label', y: number }] }]  (all series share x order)
- * Hover/touch crosshair with a tooltip listing every series for that x.
- */
+
 export function LineChart({ series, height = 240, yFormat = (v) => v, area = true, className = '' }) {
   const [ref, W] = useWidth()
   const [hi, setHi] = useState(null)
@@ -112,7 +109,6 @@ export function LineChart({ series, height = 240, yFormat = (v) => v, area = tru
   )
 }
 
-/** data: [{ label, value, color?, sub? }] — vertical or horizontal bars with hover values. */
 export function BarChart({ data, height = 240, horizontal = false, valueFormat = (v) => v, color = SERIES[0] }) {
   const [ref, W] = useWidth()
   const [hi, setHi] = useState(null)
@@ -173,7 +169,6 @@ export function BarChart({ data, height = 240, horizontal = false, valueFormat =
   )
 }
 
-/** data: [{ label, value, color? }] */
 export function Donut({ data, size = 160, center, valueFormat = (v) => v }) {
   const [hi, setHi] = useState(null)
   const items = data.map((d, i) => ({ ...d, color: d.color ?? SERIES[i % SERIES.length] }))
@@ -226,7 +221,7 @@ export function Sparkline({ data = [], color = SERIES[0], height = 34, width = 1
   )
 }
 
-/** rows × cols grid, values[row][col]; single blue sequential ramp. */
+
 export function Heatmap({ rowLabels, colLabels, values, valueFormat = (v) => v, unit = '' }) {
   const [hi, setHi] = useState(null)
   const max = Math.max(1, ...values.flat().map(Number))
@@ -255,7 +250,7 @@ export function Heatmap({ rowLabels, colLabels, values, valueFormat = (v) => v, 
   )
 }
 
-/** Ordinal funnel: stages [{label, value}] each bar scaled to the first. */
+
 export function Funnel({ stages, valueFormat = (v) => v }) {
   const top = Math.max(1, Number(stages[0]?.value) || 1)
   return (

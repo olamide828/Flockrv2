@@ -32,6 +32,7 @@ Route::get('/@{username}/video/{video:ulid}', [VideoController::class, 'show'])-
 Route::get('/@{username}/products/{product:slug}', [ProductController::class, 'show'])->name('products.show')->withTrashed();
 Route::get('/@{username}', [UserController::class, 'show'])->name('profile.show');
 Route::get('/community', [CommunityController::class, 'index'])->name('community');
+Route::get('/community/rooms/{room}', [CommunityController::class, 'showRoomPage'])->where('room', '[A-Za-z0-9_-]+')->name('community.room');
 Route::get('/community/posts/{post}', [CommunityController::class, 'showPostPage'])->whereNumber('post')->name('community.post');
 Route::get('/community/saved', fn () => \Inertia\Inertia::render('Community/SavedPosts'))->middleware('auth')->name('community.saved');
 Route::get('/events', [EventController::class, 'indexPage'])->name('events.index');
