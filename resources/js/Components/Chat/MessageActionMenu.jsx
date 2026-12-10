@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom'
 import EmojiSheet from './EmojiSheet'
 import { RiReplyLine, RiFileCopyLine, RiEdit2Line, RiDeleteBinLine, RiAddLine } from 'react-icons/ri'
 
+/** Plain copy of an element's box plus the element itself, so the menu can show the pressed message. */
+export const rectOf = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height, node: el } }
+
 export const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏']
 
 /** [{emoji, user_id}] -> [{emoji, count, mine}] sorted by count */
@@ -63,20 +66,35 @@ export default function MessageActionMenu({ msg, rect, mine, myReaction, canRepl
         canDelete && { key: 'delete', label: 'Delete', Icon: RiDeleteBinLine, run: onDelete, danger: true },
     ].filter(Boolean), [canReply, canCopy, canEdit, canDelete, onReply, onCopy, onEdit, onDelete])
 
-    // Place the whole stack (emoji pill + card) beside the message, kept inside the screen
+    // Layout like WhatsApp / iMessage: emoji pill above, the message itself (unblurred) in the middle, actions below
+    const pillRef = useRef(null)
+    const msgRef = useRef(null)
+    const [lay, setLay] = useState({ ready: false, pillTop: 0, msgTop: 0, left: 0, cardTop: 0, msgMax: 0 })
     useLayoutEffect(() => {
-        const el = cardRef.current
-        if (!el) return
         const vw = window.innerWidth, vh = window.innerHeight
-        const w = el.offsetWidth, h = el.offsetHeight
-        const r = rect ?? { top: vh / 2, bottom: vh / 2, left: vw / 2, right: vw / 2 }
-        let top = r.top - h - 8
-        if (top < 12) top = Math.min(r.bottom + 8, vh - h - 12)
-        top = Math.max(12, Math.min(top, vh - h - 12))
-        let left = mine ? r.right - w : r.left
-        left = Math.max(12, Math.min(left, vw - w - 12))
-        setPos({ top, left, ready: true })
-    }, [rect, mine, more])
+        const r = rect ?? { top: vh / 2, bottom: vh / 2, left: vw / 2, right: vw / 2, width: 0, height: 0 }
+        const pillH = pillRef.current?.offsetHeight ?? 50, pillW = pillRef.current?.offsetWidth ?? 280
+        const cardH = cardRef.current?.offsetHeight ?? 0, cardW = cardRef.current?.offsetWidth ?? 210
+        const msgMax = Math.max(80, vh - pillH - cardH - 16 * 2 - 24)
+        const msgH = Math.min(r.height || 0, msgMax)
+        let top = r.top
+        const total = pillH + 8 + msgH + 8 + cardH
+        if (top - pillH - 8 < 12) top = pillH + 8 + 12
+        if (top - pillH - 8 + total > vh - 12) top = Math.max(pillH + 8 + 12, vh - 12 - cardH - 8 - msgH)
+        const left = Math.max(12, Math.min(mine ? r.right - Math.max(pillW, cardW, r.width) : r.left, vw - Math.max(pillW, cardW, r.width) - 12))
+        setLay({ ready: true, pillTop: top - pillH - 8, msgTop: top, cardTop: top + msgH + 8, left, msgMax, msgLeft: r.left, pillW, cardW })
+    }, [rect, mine, more, items.length])
+
+    // put a live copy of the pressed message in the middle
+    useLayoutEffect(() => {
+        const host = msgRef.current, src = rect?.node
+        if (!host || !src) return undefined
+        host.innerHTML = ''
+        const c = src.cloneNode(true)
+        c.style.margin = '0'; c.style.transform = 'none'; c.style.pointerEvents = 'none'; c.style.maxWidth = '100%'
+        host.appendChild(c)
+        return () => { host.innerHTML = '' }
+    }, [rect, lay.ready])
 
     useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose() }
@@ -88,41 +106,41 @@ export default function MessageActionMenu({ msg, rect, mine, myReaction, canRepl
 
     const run = (fn) => () => { onClose(); fn?.(msg) }
 
+    const emojiPill = (
+        <div ref={pillRef} style={{ position: 'fixed', top: lay.pillTop, left: lay.left, opacity: lay.ready ? 1 : 0, transition: 'opacity .12s', background: 'rgba(32,32,36,0.94)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 999, padding: '6px 8px', boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                {QUICK_EMOJIS.map(e => (
+                    <button key={e} type="button" onClick={run(() => onReact?.(e))} aria-label={`React ${e}`}
+                        style={{ width: 38, height: 38, borderRadius: '50%', border: 'none', cursor: 'pointer', fontSize: 24, lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: myReaction === e ? 'rgba(255,255,255,0.18)' : 'transparent' }}>
+                        {e}
+                    </button>
+                ))}
+                <button type="button" onClick={() => setMore(m => !m)} aria-label="More emojis"
+                    style={{ width: 34, height: 34, marginLeft: 2, borderRadius: '50%', border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.12)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <RiAddLine size={20} style={{ display: 'block' }} />
+                </button>
+            </div>
+        </div>
+    )
+
     return createPortal(
         <div onClick={outside} onContextMenu={e => { e.preventDefault(); outside() }}
-            style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
-            <div ref={cardRef} onClick={e => e.stopPropagation()}
-                style={{ position: 'fixed', top: pos.top, left: pos.left, opacity: pos.ready ? 1 : 0, transition: 'opacity .12s', display: 'flex', flexDirection: 'column', gap: 8, alignItems: mine ? 'flex-end' : 'flex-start', width: 'max-content', maxWidth: 'calc(100vw - 24px)' }}>
-
-                {/* emoji pill */}
-                <div style={{ background: 'rgba(32,32,36,0.92)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 999, padding: '6px 8px', boxShadow: '0 12px 40px rgba(0,0,0,0.5)', backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)', maxWidth: 280 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                        {QUICK_EMOJIS.map(e => (
-                            <button key={e} type="button" onClick={run(() => onReact?.(e))} aria-label={`React ${e}`}
-                                style={{ width: 38, height: 38, borderRadius: '50%', border: 'none', cursor: 'pointer', fontSize: 24, lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: myReaction === e ? 'rgba(255,107,53,0.35)' : 'transparent', transition: 'transform .12s' }}>
-                                {e}
-                            </button>
-                        ))}
-                        <button type="button" onClick={() => setMore(m => !m)} aria-label="More emojis"
-                            style={{ width: 34, height: 34, marginLeft: 2, borderRadius: '50%', border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,0.12)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0, lineHeight: 0 }}>
-                            <RiAddLine size={20} style={{ display: 'block' }} />
+            style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)' }}>
+            {emojiPill}
+            {/* the message itself, kept where it was */}
+            <div ref={msgRef} onClick={e => e.stopPropagation()} style={{ position: 'fixed', top: lay.msgTop, left: Math.max(12, Math.min(lay.msgLeft ?? 12, window.innerWidth - (rect?.width || 0) - 12)), width: rect?.width || undefined, maxHeight: lay.msgMax, overflow: 'hidden', opacity: lay.ready ? 1 : 0, borderRadius: 18 }} />
+            {items.length > 0 && (
+                <div ref={cardRef} onClick={e => e.stopPropagation()}
+                    style={{ position: 'fixed', top: lay.cardTop, left: lay.left, opacity: lay.ready ? 1 : 0, transition: 'opacity .12s', minWidth: 210, background: 'rgba(32,32,36,0.94)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 18, overflow: 'hidden', boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}>
+                    {items.map((it, i) => (
+                        <button key={it.key} type="button" onClick={run(it.run)}
+                            style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '13px 16px', background: 'none', border: 'none', borderTop: i ? '1px solid rgba(255,255,255,0.08)' : 'none', cursor: 'pointer', color: it.danger ? '#ff6b6b' : '#fff', fontSize: 15, fontWeight: 500, textAlign: 'left' }}>
+                            <span>{it.label}</span>
+                            <it.Icon size={18} style={{ display: 'block', flexShrink: 0 }} />
                         </button>
-                    </div>
+                    ))}
                 </div>
-
-                {/* actions */}
-                {items.length > 0 && (
-                    <div style={{ minWidth: 210, background: 'rgba(32,32,36,0.92)', border: '1px solid rgba(255,255,255,0.14)', borderRadius: 18, overflow: 'hidden', boxShadow: '0 12px 40px rgba(0,0,0,0.5)', backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)' }}>
-                        {items.map((it, i) => (
-                            <button key={it.key} type="button" onClick={run(it.run)}
-                                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '13px 16px', background: 'none', border: 'none', borderTop: i ? '1px solid rgba(255,255,255,0.07)' : 'none', cursor: 'pointer', color: it.danger ? '#f87171' : '#fff', fontSize: 15, fontWeight: 500, textAlign: 'left' }}>
-                                <span>{it.label}</span>
-                                <it.Icon size={18} style={{ display: 'block', flexShrink: 0 }} />
-                            </button>
-                        ))}
-                    </div>
-                )}
-            </div>
+            )}
             {more && <EmojiSheet onClose={() => setMore(false)} onPick={(e) => { onClose(); onReact?.(e) }} />}
         </div>,
         document.body

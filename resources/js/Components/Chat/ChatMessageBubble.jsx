@@ -9,7 +9,7 @@ const FallbackIcon = ({ t }) => t === 'sound' ? <RiMusic2Fill size={40} /> : t =
 import { router } from '@inertiajs/react'
 import AudioBubble from '@/Components/Chat/AudioBubble'
 import Ticks, { tickState } from '@/Components/Chat/Ticks'
-import { ReactionChips, ReactionSheet } from '@/Components/Chat/MessageActionMenu'
+import { ReactionChips, ReactionSheet, rectOf } from '@/Components/Chat/MessageActionMenu'
 import MentionText from '@/Components/Common/MentionText'
 import { bubbleBox } from '@/lib/bubbleStyles'
 
@@ -62,7 +62,7 @@ export default function ChatMessageBubble({ msg, mine, showName, showAv, avatarU
         swipeRef.current = {}
     }
     const openMenu = () => {
-        const rect = (contentRef.current ?? null)?.getBoundingClientRect()
+        const rect = rectOf(contentRef.current ?? null)
         if (rect) onPressAction('menu', msg, rect)
     }
     const onPressStart = () => {
@@ -142,7 +142,7 @@ export default function ChatMessageBubble({ msg, mine, showName, showAv, avatarU
                     </div>
                 ) : msg.media_url ? (
                     <div className="bb-anim" style={{ overflow: 'hidden', fontSize: 14, lineHeight: 1.45, wordBreak: 'break-word', ...bubbleBox(bubbleId, mine) }}>
-                        <div onClick={() => onOpenLightbox(msg)} style={{ cursor: 'pointer', width: 220, height: 220, overflow: 'hidden' }}>
+                        <div onClick={() => onOpenLightbox(msg)} style={{ cursor: 'pointer', width: '100%', minWidth: 220, maxWidth: 300, aspectRatio: '1 / 1', overflow: 'hidden' }}>
                             {msg.media_type === 'video'
                                 ? <RoomMediaPlayer src={msg.media_url} maxHeight={220} />
                                 : <img src={msg.media_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
