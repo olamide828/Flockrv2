@@ -30,6 +30,7 @@ import {
 
 import { TiGroupOutline } from "react-icons/ti";
 import { useToast } from '@/Components/Toast';
+import BirthdayHost from '@/Components/Birthday/BirthdayHost';
 
 const NAV_ITEMS = [
     { href: '/',          Icon: RiHome5Line,              label: 'For You'   },
@@ -39,8 +40,23 @@ const NAV_ITEMS = [
     { href: '/inbox',     Icon: IoChatboxEllipsesOutline,  label: 'Inbox'     },
 ];
 
+function OwedBanner({ amount }) {
+    const [busy, setBusy] = useState(false)
+    const repay = async () => {
+        setBusy(true)
+        try { const { data } = await axios.post('/api/seller/repay'); if (data.url) window.location.href = data.url; else setBusy(false) }
+        catch { setBusy(false) }
+    }
+    return (
+        <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(239,68,68,0.14)', borderBottom: '1px solid rgba(239,68,68,0.3)' }}>
+            <span style={{ flex: 1, color: '#fca5a5', fontSize: 13, fontWeight: 600 }}>You owe ₦{Number(amount).toLocaleString()} from returned orders. Payouts and new listings are paused. It also comes off your next sales automatically.</span>
+            <button type="button" onClick={repay} disabled={busy} style={{ padding: '8px 14px', borderRadius: 999, border: 'none', background: '#ef4444', color: '#fff', fontWeight: 800, fontSize: 12.5, cursor: 'pointer', whiteSpace: 'nowrap' }}>{busy ? '…' : 'Repay'}</button>
+        </div>
+    )
+}
+
 export default function AppLayout({ children }) {
-    const { auth } = usePage().props;
+    const { auth, owed } = usePage().props;
     const currentUrl = usePage().url;
     const { showToast, ToastComponent } = useToast();
     const [search, setSearch] = useState('');
@@ -773,10 +789,13 @@ const replyToToast = (toast) => {
                     </div>
                 )}
 
+                {auth?.user?.role === 'seller' && owed > 0 && <OwedBanner amount={owed} />}
+
                 {/* Page content */}
                 <div className="page-content" style={{ flex: 1, overflow: isFullScreen ? 'hidden' : 'auto', minHeight: 0 }}>
                     {children}
                 </div>
+                <BirthdayHost />
 
                 {/* Mobile bottom nav */}
                 {!isVideoPage && (

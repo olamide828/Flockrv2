@@ -10,6 +10,7 @@ import {
   RiCheckDoubleLine, RiCheckLine, RiSearchLine, RiArrowUpSLine, RiArrowDownSLine,
   RiCloseLine, RiMoreLine, RiAlertLine, RiProhibitedLine, RiBellLine,
   RiVipDiamondLine, RiInboxUnarchiveLine, RiVerifiedBadgeFill, RiPushpinFill,
+  RiArrowDownLine,
 } from 'react-icons/ri'
 import GlassHeader, { GlassIconBtn } from '@/Components/Chat/GlassHeader'
 import outbox from '@/lib/outbox'
@@ -24,6 +25,8 @@ import ConfirmModal from '@/Components/Community/ConfirmModal'
 import ChatBackgroundAnimation from '@/Components/Chat/ChatBackgroundAnimation'
 import ThemePickerModal from '@/Components/Chat/ThemePickerModal'
 import { resolveBubbleId } from '@/lib/bubbleStyles'
+import BirthdayMark from '@/Components/Birthday/BirthdayMark'
+import ChirpModeToggle from '@/Components/Chat/ChirpModeToggle'
 import { setFollow } from '@/lib/followStore'
 import { FREE_THEME_IDS, LEGACY_THEME } from '@/lib/chatWallpapers'
 import ProPlansSheet from '@/Components/ProPlansSheet'
@@ -267,10 +270,18 @@ function ReportModal({ user, onClose, onSubmit }) {
 
 // ── Chat context menu (block + report) ────────────────────────────────────────
 function ChatMenu({ isBlocked, onBlock, onReport, onClose, onAnimation }) {
+  const boxRef = useRef(null)
+  // tap anywhere outside closes it (a fixed backdrop is trapped inside the blurred header)
+  useEffect(() => {
+    const away = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target) && !e.target.closest?.('[aria-label="More"]')) onClose()
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [onClose])
   return (
     <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 45 }} />
-      <div style={{ position: 'absolute', top: 44, right: 0, width: 180, background: '#1a1a1a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 14, overflow: 'hidden', zIndex: 55, boxShadow: '0 8px 32px rgba(0,0,0,0.6)' }}>
+      <div ref={boxRef} style={{ position: 'absolute', top: 44, right: 0, width: 180, background: '#1a1a1a', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 14, overflow: 'hidden', zIndex: 55, boxShadow: '0 8px 32px rgba(0,0,0,0.6)' }}>
         <button onClick={onAnimation} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', background: 'none', border: 'none', cursor: 'pointer', color: '#fff', fontSize: 13, fontWeight: 500, borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
     <RiVipDiamondLine size={16} color="rgba(255,255,255,0.5)" /> Animation
 </button>
@@ -316,6 +327,11 @@ export default function Inbox({ conversations: initialConvs = [], blockedByMeIds
   const [matchIdx,       setMatchIdx]       = useState(0)
   const [aiThinking,     setAiThinking]     = useState({})   // Chirp is writing a reply
   const listRef  = useRef(null)
+  const scrollRef = useRef(null)
+  const prevLen = useRef(0)
+  const [showDown, setShowDown] = useState(false)
+  const [newBelow, setNewBelow] = useState(0)
+  const [msgError, setMsgError] = useState(false)
   const prevTops = useRef({})
   const [body,           setBody]           = useState('')
   const [sending,        setSending]        = useState(false)
@@ -324,6 +340,7 @@ export default function Inbox({ conversations: initialConvs = [], blockedByMeIds
   const [showMenu,       setShowMenu]       = useState(false)
   const [reportTarget,   setReportTarget]   = useState(null)
   const [notifUnread, setNotifUnread]   = useState(false)
+  const [notifN, setNotifN]               = useState(0)
 const [latestNotif, setLatestNotif]   = useState(null)
 const typingTimeoutRef = useRef(null)
 const typingClearRef = useRef({})
@@ -509,12 +526,12 @@ useEffect(() => () => clearInterval(recTimerRef.current), [])
   useEffect(() => {
     if (!auth?.user) return
     axios.get('/api/notifications?limit=1').then(({ data }) => {
-        setNotifUnread(data.unread_count > 0)
+        setNotifUnread(data.unread_count > 0); setNotifN(Number(data.unread_count) || 0)
         setLatestNotif(data.notifications?.[0] ?? null)
     }).catch(() => {})
 
-    const handler = () => setNotifUnread(false)
-    const onCount = (e) => setNotifUnread((Number(e.detail) || 0) > 0)
+    const handler = () => { setNotifUnread(false); setNotifN(0) }
+    const onCount = (e) => { setNotifUnread((Number(e.detail) || 0) > 0); setNotifN(Number(e.detail) || 0) }
     window.addEventListener('flockr:notif-read', handler)
     window.addEventListener('flockr:notif-count', onCount)
     return () => { window.removeEventListener('flockr:notif-read', handler); window.removeEventListener('flockr:notif-count', onCount) }
@@ -562,6 +579,12 @@ useEffect(() => {
 
         channel.listen('.MessageUpdated', (e) => {
             const stamp = new Date().toISOString()
+            if (e.read_up_to) {
+                // they opened/read my messages: ✓✓ turns orange
+                setMessages(p => p.map(m => m.sender_id === auth.user.id && m.id <= e.read_up_to && !m.read_at && !String(m.id).startsWith('opt-') ? { ...m, read_at: stamp, delivered_at: m.delivered_at ?? stamp } : m))
+                setConversations(prev => prev.map(c => c.id === conv.id && c.last_message?.sender_id === auth.user.id && c.last_message.id <= e.read_up_to ? { ...c, last_message: { ...c.last_message, read_at: c.last_message.read_at ?? stamp } } : c))
+                return
+            }
             if (e.delivered_up_to) {
                 // the other person's app received my messages: ✓ becomes ✓✓
                 setMessages(p => p.map(m => m.sender_id === auth.user.id && m.id <= e.delivered_up_to && !m.delivered_at && !String(m.id).startsWith('opt-') ? { ...m, delivered_at: stamp } : m))
@@ -613,6 +636,8 @@ useEffect(() => {
     if (!active) return
 
     setLoadingMsgs(true)
+    setMsgError(false)
+    setNewBelow(0); setShowDown(false); prevLen.current = 0
     setMessages([])
     setMsgSearch('')
     setMsgSearchOpen(false)
@@ -635,8 +660,10 @@ useEffect(() => {
                 )
             )
         })
-        .catch(() => {
+        .catch((err) => {
+            console.error('Could not load messages', err?.response?.status, err?.response?.data)
             setMessages([])
+            setMsgError(true)
         })
         .finally(() => {
             setLoadingMsgs(false)
@@ -652,9 +679,27 @@ useEffect(() => {
     return () => { window.__flockrActiveConversationId = null }
 }, [active?.id])
 
+  // Stick to the bottom only when the reader is already there (or sent the message). Otherwise count what arrived.
   useEffect(() => {
-    if (!msgSearch) bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const el = scrollRef.current
+    const added = messages.length - prevLen.current
+    const first = prevLen.current === 0
+    prevLen.current = messages.length
+    if (msgSearch || added <= 0) return
+    const last = messages[messages.length - 1]
+    const mineLast = last && last.sender_id === auth?.user?.id
+    const nearBottom = !el || (el.scrollHeight - el.scrollTop - el.clientHeight) < 160
+    if (first || mineLast || nearBottom) bottomRef.current?.scrollIntoView({ behavior: first ? 'auto' : 'smooth' })
+    else setNewBelow(n => n + added)
   }, [messages.length, msgSearch])
+
+  const onMsgScroll = (e) => {
+    const el = e.currentTarget
+    const away = el.scrollHeight - el.scrollTop - el.clientHeight
+    setShowDown(away > 240)
+    if (away < 160) setNewBelow(0)
+  }
+  const jumpToBottom = () => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); setNewBelow(0) }
 
   // Hydrate the off-platform banner/continued-count for this conversation.
   useEffect(() => {
@@ -1280,7 +1325,7 @@ const dismissRequestSheet = () => {
           className="inbox-sidebar"
         >
           <InboxSidebarHeader
-    notifCount={latestNotif ? 1 : 0}
+    notifCount={notifUnread ? notifN : 0}
     requestsCount={pendingRequestsCount}
     search={convSearch}
     onSearchChange={setConvSearch}
@@ -1342,7 +1387,7 @@ const dismissRequestSheet = () => {
   <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
     <p style={{ color: blocked ? 'rgba(255,255,255,0.3)' : '#fff', fontSize: 14, fontWeight: unread > 0 ? 700 : 600, margin: 0, display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, fontStyle: blocked ? 'italic' : 'normal' }}>
   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displayName}</span>
-  {!blocked && other?.is_verified && <RiVerifiedBadgeFill size={12} color="#FF6B35" style={{ flexShrink: 0 }} />}
+  {!blocked && other?.is_verified && <RiVerifiedBadgeFill size={12} color="#FF6B35" style={{ flexShrink: 0 }} />}{!blocked && <BirthdayMark userId={other?.id} size={13} />}
 </p>
     {conv.is_pinned && <RiPushpinFill size={12} color="rgba(255,255,255,0.45)" style={{ marginLeft: 6, flexShrink: 0, transform: 'rotate(35deg)' }} />}
     {conv.is_support && (
@@ -1405,8 +1450,14 @@ const dismissRequestSheet = () => {
             return (
               <div style={{ position: 'absolute', inset: 0, zIndex: 1 }}>
                 {/* Messages scroll under the floating glass header and composer */}
-                <div style={{ position: 'absolute', inset: 0, overflowY: 'auto', padding: `${headerH + 12}px 16px ${composerH + 12}px`, scrollbarWidth: 'none', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <div ref={scrollRef} onScroll={onMsgScroll} style={{ position: 'absolute', inset: 0, overflowY: 'auto', padding: `${headerH + 12}px 16px ${composerH + 12}px`, scrollbarWidth: 'none', display: 'flex', flexDirection: 'column', gap: 2 }}>
                   {loadingMsgs && <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}><div style={{ width: 24, height: 24, border: '2px solid rgba(255,255,255,0.1)', borderTopColor: '#ff5c00', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} /></div>}
+{!loadingMsgs && msgError && (
+  <div style={{ textAlign: 'center', padding: '18px 0' }}>
+    <p style={{ color: 'rgba(255,255,255,0.55)', fontSize: 13, margin: '0 0 10px' }}>Couldn't load this chat.</p>
+    <button type="button" onClick={() => { const a = active; setActive(null); setTimeout(() => setActive(a), 0) }} style={{ padding: '8px 18px', borderRadius: 999, border: 'none', background: '#ff5c00', color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Try again</button>
+  </div>
+)}
 {!loadingMsgs && (
   <ConversationStartCard
       other={otherUser(active)}
@@ -1466,15 +1517,25 @@ const dismissRequestSheet = () => {
                   <div ref={bottomRef} />
                 </div>
 
+                <button type="button" onClick={jumpToBottom} aria-label="Scroll to latest message"
+                  style={{ position: 'absolute', right: 16, bottom: composerH + 16, zIndex: 15, width: 42, height: 42, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(20,20,20,0.82)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0,
+                    opacity: showDown ? 1 : 0, transform: showDown ? 'translateY(0) scale(1)' : 'translateY(14px) scale(0.8)', pointerEvents: showDown ? 'auto' : 'none', transition: 'opacity .22s ease, transform .22s ease' }}>
+                  <RiArrowDownLine size={20} />
+                  {newBelow > 0 && (
+                    <span style={{ position: 'absolute', top: -7, right: -5, minWidth: 20, height: 20, padding: '0 6px', borderRadius: 9999, background: '#ff5c00', color: '#fff', fontSize: 11, fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box', border: '2px solid #0a0a0a' }}>{newBelow > 99 ? '99+' : newBelow}</span>
+                  )}
+                </button>
+
                 <GlassHeader
                   headerRef={headerRef}
                   onBack={() => setActive(null)}
                   onTitleClick={blocked ? undefined : () => router.visit(`/@${other?.username}`)}
                   avatar={<Avatar user={other} size={34} showStatus={!blocked && showStatus} isBlocked={blocked} />}
-                  title={<><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontStyle: blocked ? 'italic' : 'normal', color: blocked ? 'rgba(255,255,255,0.5)' : '#fff' }}>{displayName}</span>{!blocked && other?.is_verified && <RiVerifiedBadgeFill size={13} color="#FF6B35" style={{ flexShrink: 0 }} />}</>}
+                  title={<><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontStyle: blocked ? 'italic' : 'normal', color: blocked ? 'rgba(255,255,255,0.5)' : '#fff' }}>{displayName}</span>{!blocked && other?.is_verified && <RiVerifiedBadgeFill size={13} color="#FF6B35" style={{ flexShrink: 0 }} />}{!blocked && <BirthdayMark userId={other?.id} size={14} />}</>}
                   subtitle={blocked ? (iBlocked ? 'You blocked this user' : "You can't message this user") : (showStatus ? lastSeenText(other?.last_seen_at, other?.is_online) : null)}
                   subtitleColor={!blocked && showStatus && other?.is_online ? '#34d399' : undefined}
                   actions={<>
+                    {active?.is_support && <ChirpModeToggle compact />}
                     <GlassIconBtn label="Search in chat" active={msgSearchOpen} onClick={() => setMsgSearchOpen(o => !o)}><RiSearchLine size={18} /></GlassIconBtn>
                     <div style={{ position: 'relative' }}>
                       <GlassIconBtn label="More" onClick={() => setShowMenu(m => !m)}><RiMoreLine size={20} /></GlassIconBtn>

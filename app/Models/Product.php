@@ -96,6 +96,7 @@ class Product extends Model
 
     public function scopeActive($query)
 {
+    \App\Support\AgeGate::hideProducts($query);   // minors / unknown age: no firearms, adult, alcohol, tobacco…
     return $query->where('products.status', 'active')
         ->whereNotIn('products.seller_id', function ($q) {
             $q->select('id')->from('users')->where(function ($w) {

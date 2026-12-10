@@ -80,6 +80,8 @@ class Message extends Model
     public function getSuggestedProductsAttribute($value)
     {
         if ($value !== null) return $value;                      // already filled in by a controller (batched)
+        // Safe when the message was loaded with a column list (or before the migration): no column = no products.
+        if (!array_key_exists('suggested_product_ids', $this->attributes)) return [];
         $ids = $this->suggested_product_ids;
         if (empty($ids)) return [];
         return static::productsFor($ids);
@@ -101,11 +103,11 @@ class Message extends Model
     /** One query for a whole list of messages instead of one per message. */
     public static function fillProducts($messages): void
     {
-        $ids = collect($messages)->flatMap(fn ($m) => (array) ($m->suggested_product_ids ?? []))->unique()->values()->all();
+        $ids = collect($messages)->flatMap(fn ($m) => array_key_exists('suggested_product_ids', $m->getAttributes()) ? (array) ($m->suggested_product_ids ?? []) : [])->unique()->values()->all();
         if (!$ids) return;
         $byId = static::productsFor($ids)->keyBy('id');
         foreach ($messages as $m) {
-            $mine = collect((array) ($m->suggested_product_ids ?? []))->map(fn ($id) => $byId->get($id))->filter()->values();
+            $mine = collect(array_key_exists('suggested_product_ids', $m->getAttributes()) ? (array) ($m->suggested_product_ids ?? []) : [])->map(fn ($id) => $byId->get($id))->filter()->values();
             $m->setAttribute('suggested_products', $mine);
         }
     }

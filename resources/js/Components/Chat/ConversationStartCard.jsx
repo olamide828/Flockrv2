@@ -1,5 +1,6 @@
+import BirthdayMark from '@/Components/Birthday/BirthdayMark'
 import { RiUserFollowLine, RiUserAddLine, RiStore3Line, RiCalendarCheckLine } from 'react-icons/ri'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useFollowing, toggleFollow } from '@/lib/followStore'
 
 const fmt = (d) => { try { return new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) } catch { return null } }
@@ -9,7 +10,10 @@ const short = (n) => { n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1
 export default function ConversationStartCard({ other, onFollowChange, startedAt }) {
     const following = useFollowing(other?.id, other?.i_follow_them)
     const [busy, setBusy] = useState(false)
+    const startFollowing = useRef(!!other?.i_follow_them).current
     if (!other) return null
+    // counts move instantly when you follow/unfollow, no refresh needed
+    const followers = Math.max(0, (Number(other.followers_count) || 0) + (following ? 1 : 0) - (startFollowing ? 1 : 0))
     const started = startedAt ? fmt(startedAt) : null
 
     const follow = async () => {
@@ -24,13 +28,13 @@ export default function ConversationStartCard({ other, onFollowChange, startedAt
             {other.avatar_url
                 ? <img src={other.avatar_url} alt={other.name} style={{ width: 72, height: 72, borderRadius: '50%', objectFit: 'cover', marginBottom: 10 }} />
                 : <div style={{ width: 72, height: 72, borderRadius: '50%', marginBottom: 10, background: 'linear-gradient(135deg,#ff5c00,#ff8c00)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 800, fontSize: 28 }}>{other.name?.[0]?.toUpperCase()}</div>}
-            <p style={{ margin: 0, color: '#fff', fontWeight: 700, fontSize: 16 }}>{other.name}</p>
+            <p style={{ margin: 0, color: '#fff', fontWeight: 700, fontSize: 16 }}>{other.name}<BirthdayMark userId={other.id} size={15} /></p>
             <p style={{ margin: '2px 0 8px', color: 'rgba(255,255,255,0.4)', fontSize: 13 }}>@{other.username}</p>
 
             {other.bio ? <p style={{ margin: '0 0 10px', maxWidth: 280, color: 'rgba(255,255,255,0.6)', fontSize: 12.5, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{other.bio}</p> : null}
 
             <div style={{ display: 'flex', gap: 18, marginBottom: 10 }}>
-                <div><strong style={{ color: '#fff', fontSize: 14 }}>{short(other.followers_count)}</strong> <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>Followers</span></div>
+                <div><strong style={{ color: '#fff', fontSize: 14 }}>{short(followers)}</strong> <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>Followers</span></div>
                 <div><strong style={{ color: '#fff', fontSize: 14 }}>{short(other.following_count)}</strong> <span style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12 }}>Following</span></div>
             </div>
 

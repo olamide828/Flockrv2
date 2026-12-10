@@ -78,6 +78,18 @@ Route::get('/locations/states', [\App\Http\Controllers\MiscApiController::class,
 Route::get('/locations/cities', [\App\Http\Controllers\MiscApiController::class, 'hLocationsCities5']);
 
 
+Route::post('/welcome/avatar', [\App\Http\Controllers\WelcomeController::class, 'avatar'])->middleware('auth');
+Route::get('/birthday', [\App\Http\Controllers\BirthdayController::class, 'show'])->middleware('auth');
+Route::put('/birthday', [\App\Http\Controllers\BirthdayController::class, 'update'])->middleware('auth');
+Route::post('/birthday/skip', [\App\Http\Controllers\BirthdayController::class, 'skip'])->middleware('auth');
+Route::post('/birthday/seen', [\App\Http\Controllers\BirthdayController::class, 'seen'])->middleware('auth');
+Route::get('/memories', [\App\Http\Controllers\BirthdayController::class, 'memories'])->middleware('auth');
+Route::get('/return-policy', function (\Illuminate\Http\Request $r) {
+    $ids = array_filter(array_map('intval', explode(',', (string) $r->query('products'))));
+    return response()->json($ids ? app(\App\Services\ReturnService::class)->policyForProducts(array_slice($ids, 0, 30)) : ['summary' => null]);
+});
+Route::get('/chirp/mode', [\App\Http\Controllers\ChirpModeController::class, 'show'])->middleware('auth');
+Route::patch('/chirp/mode', [\App\Http\Controllers\ChirpModeController::class, 'update'])->middleware('auth');
 Route::post('/chirp/video-insight', [\App\Http\Controllers\MiscApiController::class, 'hChirpVideoInsight6'])->middleware('throttle:30,1');
 
 Route::post('/chirp/product-insight', [\App\Http\Controllers\MiscApiController::class, 'hChirpProductInsight7'])->middleware('throttle:30,1');
@@ -108,6 +120,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/videos/photos/stage', [VideoController::class, 'stagePhotos'])->middleware('throttle:60,1');   // photos in batches of 10
     Route::post('/videos/photos', [VideoController::class, 'storePhotos'])->middleware('throttle:20,1');   // photo post, up to 30 pictures
     Route::get('/sounds', [SoundController::class, 'index']);   // uploader music picker
+    Route::post('/sounds/{sound}/report', [SoundController::class, 'report'])->middleware('throttle:20,1');
     Route::post('/sounds', [SoundController::class, 'store']);   // seller records / uploads a sound
     Route::get('/artist/submissions', [\App\Http\Controllers\ArtistSubmissionController::class, 'mine']);
     Route::post('/artist/submissions', [\App\Http\Controllers\ArtistSubmissionController::class, 'store']);
@@ -293,6 +306,14 @@ Route::delete('/settings/devices/{loginHistory}', [\App\Http\Controllers\MiscApi
     Route::post('/conversations/{conversation}/messages/{message}/react', [ConversationController::class, 'reactMessage']);
     Route::patch('/orders/{order}/status', [OrderController::class, 'updateStatus']);
     Route::post('/orders/{order}/disputes', [DisputeController::class, 'store']);
+    // Returns (built on disputes)
+    Route::get('/orders/{order}/return-info', [\App\Http\Controllers\ReturnController::class, 'info']);
+    Route::post('/orders/{order}/returns', [\App\Http\Controllers\ReturnController::class, 'store']);
+    Route::post('/returns/{dispute}/cancel', [\App\Http\Controllers\ReturnController::class, 'cancel']);
+    Route::post('/returns/{dispute}/accept', [\App\Http\Controllers\ReturnController::class, 'accept']);
+    Route::post('/returns/{dispute}/reject', [\App\Http\Controllers\ReturnController::class, 'reject']);
+    Route::post('/returns/{dispute}/shipped', [\App\Http\Controllers\ReturnController::class, 'shipped']);
+    Route::post('/returns/{dispute}/received', [\App\Http\Controllers\ReturnController::class, 'received']);
 Route::get('/disputes/{dispute}', [DisputeController::class, 'show']);
 Route::post('/disputes/{dispute}/messages', [DisputeController::class, 'reply']);
     Route::post('/conversations/{conversation}/report', [ConversationController::class, 'reportConversation']);
@@ -340,6 +361,7 @@ Route::get('/users/{user}/suggested-follows', [\App\Http\Controllers\MiscApiCont
         Route::delete('/settings/bank', [SettingsController::class, 'removeBank']);
         // Route::middleware('verified')->post('/payouts', [SellerController::class, 'requestPayout']);
         Route::post('/payouts', [SellerController::class, 'requestPayout']);
+        Route::post('/repay', [\App\Http\Controllers\ReturnController::class, 'repay']);
         Route::post('/pickup-address', [\App\Http\Controllers\MiscApiController::class, 'hPickupAddress26'])->middleware('auth:sanctum');
     });
 

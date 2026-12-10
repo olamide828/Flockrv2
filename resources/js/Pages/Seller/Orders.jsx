@@ -23,6 +23,8 @@ const S = {
     returned:         { label: 'Returned',         color: '#9CA3AF' },
     cancelled:        { label: 'Cancelled',        color: '#EF4444' },
     disputed:         { label: 'Disputed',         color: '#F59E0B' },
+    return_requested: { label: 'Return requested', color: '#F59E0B' },
+    return_approved:  { label: 'Return approved',  color: '#3B82F6' },
     refunded:         { label: 'Refunded',         color: '#9CA3AF' },
 };
 
@@ -71,6 +73,8 @@ function payoutNote(o) {
     }
     if (['paid', 'confirmed', 'processing', 'ready_for_pickup', 'shipped', 'in_transit', 'pickup_failed'].includes(o.status))
         return { tone: 'info', text: 'Held safely by Flockr until the buyer receives the item' };
+    if (o.status === 'return_requested') return { tone: 'warn', text: 'Return requested — respond within 48 hours. Your payment is paused until it is sorted out.' };
+    if (o.status === 'return_approved') return { tone: 'info', text: 'Return accepted — waiting for the buyer to send the item back.' };
     if (o.status === 'disputed') return { tone: 'warn', text: 'On hold while the dispute is reviewed' };
     if (['cancelled', 'refunded', 'returned'].includes(o.status)) return { tone: 'mute', text: 'No earnings — buyer was refunded' };
     return null;

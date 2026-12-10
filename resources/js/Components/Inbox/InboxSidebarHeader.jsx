@@ -9,11 +9,11 @@ export default function InboxSidebarHeader({ notifCount, requestsCount, search, 
                 <div style={{ display: 'flex', gap: 8 }}>
                     <button onClick={() => { router.visit('/notifications'); }} style={iconBtnStyle}>
                         <RiNotificationLine size={18} color={notifCount > 0 ? '#FF6B35' : 'rgba(255,255,255,0.5)'} />
-                        {notifCount > 0 && <span style={badgeStyle}>{notifCount > 9 ? '9+' : notifCount}</span>}
+                        {notifCount > 0 && <span style={badgeStyle}>{notifCount > 99 ? '99+' : notifCount}</span>}
                     </button>
                     <button onClick={() => router.visit('/inbox/requests')} style={iconBtnStyle}>
                         <RiInboxUnarchiveLine size={18} color={requestsCount > 0 ? '#FF6B35' : 'rgba(255,255,255,0.5)'} />
-                        {requestsCount > 0 && <span style={badgeStyle}>{requestsCount > 9 ? '9+' : requestsCount}</span>}
+                        {requestsCount > 0 && <span style={badgeStyle}>{requestsCount > 99 ? '99+' : requestsCount}</span>}
                     </button>
                 </div>
             </div>

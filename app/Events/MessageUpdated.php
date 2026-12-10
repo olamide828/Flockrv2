@@ -20,12 +20,13 @@ class MessageUpdated implements ShouldBroadcast
         public array $reactions,
         public ?array $lastReaction = null,
         public ?int $deliveredUpTo = null,
+        public ?int $readUpTo = null,
     ) {}
 
     public function broadcastOn(): array { return [new PrivateChannel("conversation.{$this->conversationId}")]; }
     public function broadcastAs(): string { return 'MessageUpdated'; }
     public function broadcastWith(): array
     {
-        return ['message_id' => $this->messageId, 'body' => $this->body, 'edited_at' => $this->editedAt, 'reactions' => $this->reactions, 'last_reaction' => $this->lastReaction, 'delivered_up_to' => $this->deliveredUpTo];
+        return ['message_id' => $this->messageId, 'body' => $this->body, 'edited_at' => $this->editedAt, 'reactions' => $this->reactions, 'last_reaction' => $this->lastReaction, 'delivered_up_to' => $this->deliveredUpTo, 'read_up_to' => $this->readUpTo];
     }
 }

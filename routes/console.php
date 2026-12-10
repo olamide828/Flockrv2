@@ -40,6 +40,9 @@ Schedule::command('subscriptions:remind')->dailyAt('09:00');
 
 Schedule::command('orders:release-escrow')->hourly();
 
+Schedule::command('returns:process')->hourly()->withoutOverlapping();
+Schedule::command('birthdays:notify')->dailyAt('07:00')->withoutOverlapping();
+
 Schedule::command('orders:expire-pending')->daily();
 
 Artisan::command('terminal:register-webhook', function() {

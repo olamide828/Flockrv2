@@ -6,6 +6,35 @@ import SoundShareSheet from '@/Components/Sound/SoundShareSheet'
 import VideoThumb from '@/Components/Video/VideoThumb'
 import { useToast } from '@/Components/Toast'
 
+const SOUND_REASONS = ['Copyright (I own this music)', 'Spam', 'Hateful or abusive', 'Sexual content', 'Violence or threats', 'Scam or misleading', 'Something else']
+
+function SoundReportSheet({ soundId, onClose, showToast }) {
+    const [reason, setReason] = useState(null)
+    const [details, setDetails] = useState('')
+    const [busy, setBusy] = useState(false)
+    const send = async () => {
+        setBusy(true)
+        try {
+            const { data } = await axios.post(`/api/sounds/${soundId}/report`, { reason, description: details.trim() || undefined })
+            showToast(data.message || 'Report sent'); onClose()
+        } catch (e) { showToast(e.response?.data?.message || 'Could not send the report', 'error'); setBusy(false) }
+    }
+    return createPortal(
+        <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 8000, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+            <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 520, background: '#161616', borderRadius: '22px 22px 0 0', padding: '16px 16px 22px', maxHeight: '85vh', overflowY: 'auto' }}>
+                <p style={{ margin: '0 0 8px', color: '#fff', fontWeight: 800, fontSize: 16 }}>Why are you reporting this sound?</p>
+                {SOUND_REASONS.map(r => (
+                    <button key={r} onClick={() => setReason(r)} style={{ width: '100%', display: 'flex', justifyContent: 'space-between', padding: '12px 4px', background: 'none', border: 'none', borderBottom: '1px solid rgba(255,255,255,0.06)', color: '#fff', fontSize: 14, textAlign: 'left', cursor: 'pointer' }}>
+                        {r}{reason === r && <span style={{ color: '#FF6B35' }}>✓</span>}
+                    </button>
+                ))}
+                {reason && <textarea value={details} onChange={e => setDetails(e.target.value)} maxLength={500} rows={2} placeholder="Add details (optional)" style={{ width: '100%', boxSizing: 'border-box', marginTop: 10, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, padding: '10px 12px', color: '#fff', fontSize: 14, outline: 'none', resize: 'none' }} />}
+                {reason && reason.startsWith('Copyright') && <a href={`/copyright?sound=${soundId}`} style={{ display: 'block', marginTop: 8, color: '#FF6B35', fontSize: 12.5 }}>Rights owner? File a formal copyright claim</a>}
+                <button disabled={!reason || busy} onClick={send} style={{ width: '100%', marginTop: 12, height: 46, borderRadius: 14, border: 'none', background: reason ? '#FF6B35' : 'rgba(255,255,255,0.08)', color: reason ? '#fff' : 'rgba(255,255,255,0.35)', fontWeight: 700, fontSize: 15, cursor: reason ? 'pointer' : 'default' }}>{busy ? 'Sending…' : 'Send report'}</button>
+            </div>
+        </div>, document.body)
+}
+
 const hue = (id) => (Number(id || 0) * 47) % 360
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
@@ -26,6 +55,7 @@ export default function SoundDetailsSheet({ soundId, soundUlid, fromVideo, onClo
     const [state, setState] = useState({ loading: true })
     const [videos, setVideos] = useState([])
     const [more, setMore] = useState(false)
+    const [reportOpen, setReportOpen] = useState(false)
     const [page, setPage] = useState(1)
     const [loadingMore, setLoadingMore] = useState(false)
     const [playing, setPlaying] = useState(false)
@@ -184,9 +214,9 @@ export default function SoundDetailsSheet({ soundId, soundUlid, fromVideo, onClo
                                         <button onClick={() => setShareOpen(true)} aria-label="Share sound" style={{ width: 46, height: 46, borderRadius: '50%', background: 'rgba(255,255,255,0.09)', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                             <RiShareForwardLine size={19} />
                                         </button>
-                                        <a href={`/copyright?sound=${sound.id}`} aria-label="Report sound" style={{ width: 46, height: 46, borderRadius: '50%', background: 'rgba(255,255,255,0.09)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                        <button onClick={() => setReportOpen(true)} aria-label="Report sound" style={{ width: 46, height: 46, borderRadius: '50%', background: 'rgba(255,255,255,0.09)', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                             <RiFlagLine size={18} />
-                                        </a>
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -205,6 +235,7 @@ export default function SoundDetailsSheet({ soundId, soundUlid, fromVideo, onClo
                                 )}
                                 {more && <div ref={sentinel} style={{ display: 'flex', justifyContent: 'center', padding: '18px 0' }}>{loadingMore && <div style={{ width: 22, height: 22, border: '2px solid rgba(255,255,255,0.1)', borderTopColor: '#FF6B35', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />}</div>}
                             </div>
+                            {reportOpen && <SoundReportSheet soundId={sound.id} showToast={showToast} onClose={() => setReportOpen(false)} />}
                             {shareOpen && <SoundShareSheet sound={sound} onClose={() => setShareOpen(false)} />}
                             <audio ref={audioRef} src={sound.url} preload="none" onEnded={() => setPlaying(false)} />
                         </>

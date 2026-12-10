@@ -1,4 +1,7 @@
 import { useToast } from '@/Components/Toast';
+import DobForm from '@/Components/Birthday/DobForm'
+import { MemoriesLauncher } from '@/Components/Birthday/BirthdayHost'
+import { MONTHS } from '@/lib/zodiac'
 import { firstChar } from '@/lib/initial'
 import AppLayout from '@/Layouts/AppLayout';
 import { Head, useForm, usePage } from '@inertiajs/react';
@@ -429,8 +432,26 @@ const confirmRevokeDevice = (device) => {
         setData('avatar', file)
         setAvatarPrev(URL.createObjectURL(file))
     }
-    const submitProfile = e => { e.preventDefault(); post('/settings/profile', { forceFormData: true, preserveScroll: true }) }
-    const cancelEdit    = () => { setEditing(false); setAvatarPrev(auth?.user?.avatar_url ?? null); reset() }
+    // Birthday: loaded once, edited with the rest of the profile and saved by the same Save button
+    const emptyDob = { month: null, day: null, year: null, public: true }
+    const [dob, setDob] = useState(emptyDob)
+    const [dobSaved, setDobSaved] = useState(emptyDob)
+    const [dobReady, setDobReady] = useState(false)
+    useEffect(() => {
+        axios.get('/api/birthday').then(({ data }) => {
+            if (!data.enabled) return
+            const d = { month: data.month, day: data.day, year: data.year, public: data.public }
+            setDob(d); setDobSaved(d); setDobReady(true)
+        }).catch(() => {})
+    }, [])
+    const saveDob = async () => {
+        if (!dobReady || JSON.stringify(dob) === JSON.stringify(dobSaved)) return
+        if (!!dob.month !== !!dob.day) { showToast('Pick both a month and a day for your birthday.', 'error'); return }
+        try { await axios.put('/api/birthday', dob); setDobSaved(dob) }
+        catch (e) { showToast(e?.response?.data?.message || 'Could not save your birthday.', 'error') }
+    }
+    const submitProfile = e => { e.preventDefault(); post('/settings/profile', { forceFormData: true, preserveScroll: true, onSuccess: saveDob }) }
+    const cancelEdit    = () => { setDob(dobSaved); setEditing(false); setAvatarPrev(auth?.user?.avatar_url ?? null); reset() }
     const handlePickupSaved = form => { setPickupData(form); setPickupSaved(true); setEditingPickup(false) }
 
     const handleAddrSaved = (addr, type) => {
@@ -652,6 +673,7 @@ const confirmRevokeDevice = (device) => {
                                             { icon: FiMapPin,   label: 'Location', value: auth?.user?.location },
                                             { icon: FiPhone,    label: 'Phone',    value: auth?.user?.phone },
                                             { icon: FiMail,     label: 'Email',    value: auth?.user?.email },
+                                            ...(dobReady ? [{ icon: FiGift, label: 'Birthday', value: dobSaved.month && dobSaved.day ? `${dobSaved.day} ${MONTHS[dobSaved.month - 1]}${dobSaved.year ? ' ' + dobSaved.year : ''}` : '', extra: dobSaved.month ? <MemoriesLauncher name={auth?.user?.name} style={{ marginTop: 6 }} /> : null }] : []),
                                         ].map(row => {
                                             const RowIcon = row.icon
                                             return (
@@ -660,6 +682,7 @@ const confirmRevokeDevice = (device) => {
                                                     <div style={{ flex: 1, minWidth: 0 }}>
                                                         <p style={{ color: 'var(--flockr-muted)', fontSize: 11, fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '0 0 3px' }}>{row.label}</p>
                                                         <p style={{ color: row.value ? 'var(--flockr-text)' : 'var(--flockr-subtle)', fontSize: 14, margin: 0, lineHeight: 1.5 }}>{row.value || 'No ' + row.label.toLowerCase() + ' added'}</p>
+                                                        {row.extra}
                                                     </div>
                                                 </div>
                                             )
@@ -682,6 +705,9 @@ const confirmRevokeDevice = (device) => {
                                             <ChangeNote text="Usernames can be changed once every 30 days (up to 15 letters, numbers, _ or .)." lockedUntil={usernameLockedUntil} />
                                         </FormField>
                                         <FormField label="Bio" error={errors.bio}><textarea value={data.bio} onChange={e => setData('bio', e.target.value)} placeholder="Tell people about yourself..." maxLength={500} rows={3} style={{ ...inputStyle, resize: 'none', lineHeight: 1.6 }} /></FormField>
+                                        <FormField label="Birthday (optional)">
+                                            <DobForm value={dob} onChange={setDob} />
+                                        </FormField>
                                         <FormField label="Location" error={errors.location}><input value={data.location} onChange={e => setData('location', e.target.value)} placeholder="Lagos, Nigeria" style={inputStyle} /></FormField>
                                         <FormField label="Phone Number" error={errors.phone}><input value={data.phone} onChange={e => setData('phone', e.target.value)} placeholder="08012345678" type="tel" style={inputStyle} /></FormField>
                                         <button type="submit" disabled={processing} style={{ ...primaryBtnStyle, marginTop: 8, opacity: processing ? 0.7 : 1 }}>{processing ? 'Saving…' : 'Save Changes'}</button>

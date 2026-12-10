@@ -385,6 +385,23 @@ class SoundController extends Controller
     }
 
     /** GET /api/sounds/{id}/sheet  (public) */
+    /** POST /api/sounds/{sound}/report — same report queue as videos/products. */
+    public function report(Request $request, Sound $sound): JsonResponse
+    {
+        $v = $request->validate(['reason' => 'required|string|max:200', 'description' => 'nullable|string|max:500']);
+        if ($sound->user_id === Auth::id()) {
+            return response()->json(['message' => 'You cannot report your own sound.'], 422);
+        }
+        $owner = $sound->user_id ?? $sound->video?->user_id ?? Auth::id();
+        \App\Models\Report::create([
+            'reporter_id' => Auth::id(),
+            'reported_id' => $owner,
+            'reason'      => "[Sound #{$sound->id}: {$sound->title}] {$v['reason']}" . (!empty($v['description']) ? ": {$v['description']}" : ''),
+            'status'      => 'pending',
+        ]);
+        return response()->json(['message' => 'Report submitted. Our team will review it.']);
+    }
+
     public function sheet(string $id): JsonResponse
     {
         return $this->sheetResponse(Sound::find((int) $id));

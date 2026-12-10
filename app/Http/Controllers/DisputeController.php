@@ -177,7 +177,8 @@ class DisputeController extends Controller
             'attachments' => !empty($photoKeys) ? $photoKeys : null,
         ]);
 
-        $dispute->update(['status' => 'awaiting_admin']);   
+        // a return that is still between buyer and seller keeps its own stage; messages there don't call admins in
+        if ($dispute->getAttribute('type') !== 'return') $dispute->update(['status' => 'awaiting_admin']);
 
         try {
     \App\Models\User::where('role', 'admin')->get()->each(
@@ -274,6 +275,7 @@ class DisputeController extends Controller
         $validated = $request->validate([
             'outcome'         => 'required|in:refund_buyer,release_seller',
             'resolution_note' => 'required|string|max:1000',
+            'refund_amount'   => 'nullable|numeric|min:1',   // partial refund; leave empty to refund everything
         ]);
 
         if (in_array($dispute->status, ['resolved_buyer', 'resolved_seller', 'closed'])) {
@@ -281,17 +283,26 @@ class DisputeController extends Controller
         }
 
         $order = $dispute->order;
+        $refundAmt = isset($validated['refund_amount']) ? round((float) $validated['refund_amount'], 2) : round((float) $order->total, 2);
+        if ($validated['outcome'] === 'refund_buyer' && $refundAmt > (float) $order->total) {
+            return response()->json(['message' => 'The refund can\'t be more than the order total (₦' . number_format((float) $order->total, 2) . ').'], 422);
+        }
 
-        DB::transaction(function () use ($dispute, $order, $validated) {
+        DB::transaction(function () use ($dispute, $order, $validated, $refundAmt) {
             if ($validated['outcome'] === 'refund_buyer') {
                 $order->update(['status' => 'refunded']);
-                $order->reverseSellerCredit("Dispute #{$dispute->id} resolved in buyer's favor");
+                $order->settleRefund($refundAmt, "Dispute #{$dispute->id} resolved in buyer's favor");
+                if (\Illuminate\Support\Facades\Schema::hasColumn('disputes', 'refund_amount')) {
+                    $dispute->forceFill(['refund_amount' => $refundAmt, 'return_status' => $dispute->getAttribute('type') === 'return' ? 'refunded' : null])->save();
+                }
             } else {
                 $order->update([
                     'status'       => 'delivered',
                     'delivered_at' => $order->delivered_at ?? now(),
                 ]);
+                $order->forceFill(['escrow_paused_at' => null])->save();
                 $order->refresh()->releaseEscrow("Dispute #{$dispute->id} resolved in seller's favor");
+                if (\Illuminate\Support\Facades\Schema::hasColumn('disputes', 'return_status') && $dispute->getAttribute('type') === 'return') $dispute->forceFill(['return_status' => 'closed'])->save();
             }
 
             $dispute->update([
@@ -312,11 +323,11 @@ class DisputeController extends Controller
 
         $refund = null;
         if ($validated['outcome'] === 'refund_buyer') {
-            $refund = app(\App\Services\RefundService::class)->refund($order->fresh());
+            $refund = app(\App\Services\RefundService::class)->refund($order->fresh(), $refundAmt);
         }
 
         try {
-            $verdict = $validated['outcome'] === 'refund_buyer' ? 'Decision: the buyer is refunded.' : 'Decision: the payment is released to the seller.';
+            $verdict = $validated['outcome'] === 'refund_buyer' ? ($refundAmt < (float) $order->total ? 'Decision: the buyer gets a partial refund of ₦' . number_format($refundAmt, 2) . '.' : 'Decision: the buyer is refunded.') : 'Decision: the payment is released to the seller.';
             $dispute->buyer->notify(new \App\Notifications\OrderStatusNotification($order, 'Your dispute was resolved', $verdict . ' ' . $validated['resolution_note']));
             $dispute->seller->notify(new \App\Notifications\OrderStatusNotification($order, 'A dispute was resolved', $verdict . ' ' . $validated['resolution_note']));
         } catch (\Throwable) {}

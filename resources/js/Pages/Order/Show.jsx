@@ -33,6 +33,9 @@ import DisputeThread from './DisputeThread'
 import OrderSummary from '@/Components/Order/OrderSummary'
 import TrackingTimeline, { ProgressStages } from '@/Components/Order/TrackingTimeline'
 import ConfirmModal from '@/Components/Community/ConfirmModal'
+import ReleaseConfirmModal from '@/Components/Order/ReleaseConfirmModal'
+import ReturnModal from '@/Components/Order/ReturnModal'
+import ReturnPanel from '@/Components/Order/ReturnPanel'
 
 const STATUS_CONFIG = {
   pending:    { label: 'Pending',    bg: 'rgba(234,179,8,0.12)',    text: '#EAB308', Icon: RiTimeLine           },
@@ -43,6 +46,8 @@ const STATUS_CONFIG = {
   delivered:  { label: 'Delivered',  bg: 'rgba(16,185,129,0.12)',   text: '#10B981', Icon: RiGiftLine           },
   cancelled:  { label: 'Cancelled',  bg: 'rgba(239,68,68,0.12)',    text: '#EF4444', Icon: RiCloseCircleLine    },
   refunded:   { label: 'Refunded',   bg: 'rgba(156,163,175,0.12)', text: '#9CA3AF', Icon: RiArrowGoBackLine    },
+  return_requested: { label: 'Return requested', bg: 'rgba(245,158,11,0.12)', text: '#F59E0B', Icon: RiArrowGoBackLine },
+  return_approved:  { label: 'Return approved',  bg: 'rgba(59,130,246,0.12)', text: '#3B82F6', Icon: RiArrowGoBackLine },
   disputed:   { label: 'Disputed',   color: 'rgba(156,163,175,0.12)',text: '#F59E0B', Icon: RiAlertLine    },
 }
 
@@ -62,7 +67,7 @@ function fmt(d) {
   })
 }
 
-export default function OrderShow({ order }) {
+export default function OrderShow({ order, return: ret }) {
   const { auth } = usePage().props
   const [cancelling,      setCancelling]      = useState(false)
   const [copied,          setCopied]          = useState(false)
@@ -73,6 +78,7 @@ const [disputeThread, setDisputeThread] = useState(null)
 const hasDispute = !!order.dispute
   const [confirmingReceipt, setConfirmingReceipt] = useState(false)
   const [confirmAsk, setConfirmAsk] = useState(null) // 'receipt' | 'cancel'
+  const [showReturn, setShowReturn] = useState(false)
 
   const showToast = (msg, type = 'error') => {
     setToast({ msg, type })
@@ -93,13 +99,14 @@ const hasDispute = !!order.dispute
   const handleConfirmReceipt = async () => {
   setConfirmingReceipt(true)
   try {
-    const { data } = await axios.post(`/api/orders/${order.id}/confirm-receipt`)
+    const { data } = await axios.post(`/api/orders/${order.id}/confirm-receipt`, { checked: true })
     showToast(data.message, 'success')
     router.reload()
   } catch (err) {
     showToast(err.response?.data?.message ?? 'Failed to confirm receipt.')
   } finally {
     setConfirmingReceipt(false)
+    setConfirmAsk(null)
   }
 }
 
@@ -107,7 +114,7 @@ const canConfirmReceipt = isBuyer && order.status === 'delivered' && !order.escr
 
 const openDisputeThread = async () => {
   try {
-    const { data } = await axios.get(`/api/disputes/${order.dispute.id}`)
+    const { data } = await axios.get(`/api/disputes/${order.dispute?.id ?? ret?.case?.id}`)
     setDisputeThread(data)
   } catch {
     showToast('Could not load dispute.')
@@ -115,7 +122,7 @@ const openDisputeThread = async () => {
 }
 
   const currentStepIdx = TRACKING_STEPS.findIndex(s => s.key === order.status)
-  const showTracking   = !['cancelled', 'refunded'].includes(order.status)
+  const showTracking   = !['cancelled', 'refunded', 'return_requested', 'return_approved'].includes(order.status)
 
   const handleResumePayment = async () => {
     setResumingPayment(true)
@@ -301,8 +308,19 @@ const openDisputeThread = async () => {
   </button>
 )}
 
+          {/* Returns */}
+          {ret?.case && <ReturnPanel ret={ret} isBuyer={isBuyer} isSeller={isSeller} onChanged={() => router.reload()} onOpenThread={openDisputeThread} showToast={showToast} />}
+          {isBuyer && ret?.eligibility?.ok && !ret?.case && (
+            <div>
+              <button onClick={() => setShowReturn(true)} style={{ width: '100%', padding: '13px', borderRadius: 16, background: 'rgba(255,92,0,0.08)', border: '1px solid rgba(255,92,0,0.25)', color: '#ff8a4d', fontWeight: 700, fontSize: 14, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                <RiArrowGoBackLine size={16} /> Request a return
+              </button>
+              <p style={{ margin: '6px 4px 0', fontSize: 11.5, color: 'rgba(255,255,255,0.4)', textAlign: 'center' }}>{ret.eligibility.safety_net ? 'Wrong or damaged items only, for a few more hours.' : ret.eligibility.policy?.summary}</p>
+            </div>
+          )}
+
           {/* Report a Problem — shown for buyers on active paid orders */}
-          {canDispute && !hasDispute && (
+          {canDispute && !hasDispute && !ret?.case && (
             <button
               onClick={() => setShowDispute(true)}
               style={{
@@ -321,7 +339,7 @@ const openDisputeThread = async () => {
             </button>
           )}
 
-          {hasDispute && (
+          {hasDispute && !ret?.case && (
   <button onClick={openDisputeThread} style={{ width: '100%', padding: '13px', borderRadius: 16, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.25)', color: '#F59E0B', fontWeight: 700, fontSize: 14, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
     <RiAlertLine size={16} />
     View Dispute
@@ -332,9 +350,9 @@ const openDisputeThread = async () => {
       </div>
 
       {confirmAsk === 'receipt' && (
-        <ConfirmModal title="Confirm you received this order?" message="This releases payment to the seller immediately. Only confirm if the item arrived as described."
-          confirmLabel="Yes, I received it" cancelLabel="Not yet" onConfirm={handleConfirmReceipt} onClose={() => setConfirmAsk(null)} />
+        <ReleaseConfirmModal amount={order.total} sellerName={order.seller?.username ?? 'the seller'} busy={confirmingReceipt} onConfirm={handleConfirmReceipt} onClose={() => setConfirmAsk(null)} />
       )}
+      {showReturn && ret?.eligibility && <ReturnModal order={order} eligibility={ret.eligibility} onClose={() => setShowReturn(false)} onDone={(m) => { setShowReturn(false); showToast(m, 'success'); router.reload() }} />}
       {confirmAsk === 'cancel' && (
         <ConfirmModal title="Cancel this order?" message="Your payment will be refunded to your original payment method." danger
           confirmLabel="Cancel order" cancelLabel="Keep order" onConfirm={handleCancel} onClose={() => setConfirmAsk(null)} />

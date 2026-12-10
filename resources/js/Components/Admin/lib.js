@@ -1,4 +1,4 @@
-
+// Shared helpers for every admin page.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 
@@ -46,7 +46,11 @@ export function useDebounced(value, ms = 350) {
   return v
 }
 
-
+/**
+ * Server-driven list. GETs `url` with params (filters + page), expects a Laravel
+ * paginator ({data, current_page, last_page, total}) optionally wrapped as
+ * { data: paginator, stats: {...} } or { rows: paginator, ...extra }.
+ */
 export function useAdminList(url, initial = {}, { debounceKeys = ['search', 'q'] } = {}) {
   const [params, setParams] = useState({ page: 1, ...initial })
   const [state, setState] = useState({ rows: [], meta: null, extra: {}, loading: true, error: null })
@@ -71,7 +75,7 @@ export function useAdminList(url, initial = {}, { debounceKeys = ['search', 'q']
       if (id !== reqId.current) return
       setState((s) => ({ ...s, loading: false, error: errMsg(e) }))
     }
-  }, [url, JSON.stringify(effective)]) 
+  }, [url, JSON.stringify(effective)]) // eslint-disable-line
 
   useEffect(() => { load() }, [load])
 
@@ -90,16 +94,20 @@ export function useAdminFetch(url, params, deps = []) {
     } catch (e) {
       setState({ data: null, loading: false, error: errMsg(e) })
     }
-  }, [url, JSON.stringify(params), ...deps]) 
+  }, [url, JSON.stringify(params), ...deps]) // eslint-disable-line
   useEffect(() => { load() }, [load])
   return { ...state, reload: load }
 }
 
 export const STATUS_TONE = {
+  // orders
   pending: 'warn', paid: 'good', confirmed: 'info', processing: 'info', shipped: 'violet', delivered: 'good',
-  cancelled: 'bad', refunded: 'mute', disputed: 'warn', pickup_failed: 'bad', delivery_failed: 'bad', returned: 'bad',
+  cancelled: 'bad', refunded: 'mute', disputed: 'warn', return_requested: 'warn', return_approved: 'info', pickup_failed: 'bad', delivery_failed: 'bad', returned: 'bad',
+  // payouts / generic
   approved: 'good', failed: 'bad', rejected: 'bad', succeeded: 'good', active: 'good', inactive: 'mute',
   expired: 'mute', draft: 'mute', archived: 'mute', live: 'good', scheduled: 'info', ended: 'mute',
+  // disputes
   open: 'warn', awaiting_admin: 'warn', awaiting_seller: 'info', resolved_buyer: 'good', resolved_seller: 'good', closed: 'mute',
+  // reports / tickets
   actioned: 'good', dismissed: 'mute', resolved: 'good',
 }

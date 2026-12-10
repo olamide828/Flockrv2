@@ -80,17 +80,35 @@ class ProductController extends Controller
     $blocked    = $this->blockedSellerIds();
     $categories = Category::where('is_active', true)->orderBy('sort_order')->get();
 
-    $featured = Product::active()
+    // Personalised: what this person has shown interest in first (same signals the video feed uses),
+    // then products from sellers they follow, then what's popular. Brand-new visitors just get popular.
+    $userId = Auth::id();
+    $baseQ = fn () => Product::active()
         ->when(!empty($blocked), fn($q) => $q->whereNotIn('seller_id', $blocked))
         ->with(['seller' => fn($q) => $q->select('id', 'name', 'username', 'avatar', 'is_verified')
         ->withActiveSubscriptionFlag()])
-        ->withCount('orderItems')
-        ->orderByDesc('order_items_count')
-        ->limit(24)
-        ->get();
+        ->withCount('orderItems');
 
-    // ── ADD THIS: batch-fetch is_saved for current user ───────────────────
-    $userId = Auth::id();
+    $aff = [];
+    try { $aff = app(\App\Services\FeedService::class)->getUserAffinities($userId, session()->getId()); } catch (\Throwable) {}
+
+    $personal = collect();
+    if (!empty($aff['categories'])) {
+        $personal = $personal->concat($baseQ()->whereIn('category_id', array_keys($aff['categories']))->orderByDesc('order_items_count')->limit(14)->get());
+    }
+    $followed = $userId ? \DB::table('follows')->where('follower_id', $userId)->limit(200)->pluck('following_id')->all() : [];
+    $sellerIds = array_values(array_unique(array_merge($followed, array_map('intval', array_keys($aff['sellers'] ?? [])))));
+    if ($sellerIds) {
+        $personal = $personal->concat($baseQ()->whereIn('seller_id', $sellerIds)->latest()->limit(8)->get());
+    }
+    $popular = $baseQ()->orderByDesc('order_items_count')->limit(24)->get();
+
+    // personal picks first (light daily shuffle so the shelf isn't frozen), then popular fill
+    $featured = $personal->unique('id')->values()
+        ->shuffle(crc32(($userId ?? 'g') . now()->format('Ymd')))
+        ->concat($popular)->unique('id')->take(24)->values();
+
+    // ── batch-fetch is_saved for current user ─────────────────────────────
     if ($userId) {
         $savedIds = \DB::table('product_saves')
             ->where('user_id', $userId)
@@ -124,6 +142,7 @@ class ProductController extends Controller
 
         $blocked = $this->blockedSellerIds();
         abort_if(in_array($product->seller_id, $blocked), 404);
+        abort_if(!\App\Support\AgeGate::productAllowed($product) && $product->seller_id !== Auth::id(), 404);
 
         $product->load([
             'seller' => fn($q) => $q->select([
@@ -323,6 +342,10 @@ class ProductController extends Controller
 {
     if (!Auth::check() || Auth::user()->role !== 'seller') {
         return response()->json(['message' => 'Only sellers can create products.'], 403);
+    }
+    $owed = -min(0, app(\App\Services\WalletService::class)->balance(Auth::id()));
+    if ($owed > 0) {
+        return response()->json(['message' => 'You owe ₦' . number_format($owed, 2) . ' from returned orders. Repay it to list new products.'], 422);
     }
 
     $validated = $request->validate([

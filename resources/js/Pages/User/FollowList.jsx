@@ -4,6 +4,7 @@ import AppLayout from '@/Layouts/AppLayout'
 import axios from 'axios'
 import { RiVerifiedBadgeFill, RiSearchLine, RiCloseLine, RiLoader4Line } from 'react-icons/ri'
 import VerifiedBadge from '@/Components/VerifiedBadge'
+import BirthdayMark from '@/Components/Birthday/BirthdayMark'
 import { useFollowing, toggleFollow, setFollow } from '@/lib/followStore'
 
 export default function FollowList({ profileUser, followers = [], following = [], activeTab: initTab = 'followers', followersCapped = false, followingCapped = false }) {
@@ -185,7 +186,7 @@ function FollowRow({ user, authUser }) {
       <Link href={`/@${user.username}`} style={{ flex: 1, minWidth: 0, textDecoration: 'none' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
           <p style={{ color: '#fff', fontWeight: 700, fontSize: 14, margin: 0 }}>{user.name}</p>
-          <VerifiedBadge type={user.verification_type} size={15} />
+          <VerifiedBadge type={user.verification_type} size={15} /><BirthdayMark userId={user.id} size={14} />
         </div>
         <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12, margin: '2px 0 0' }}>@{user.username}</p>
         {user.bio && (

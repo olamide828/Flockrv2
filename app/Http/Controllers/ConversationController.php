@@ -186,8 +186,11 @@ class ConversationController extends Controller
             ->get();
 
         $storage = app(StorageService::class);
-        \App\Models\Message::fillProducts($messages->filter(fn ($m) => !$m->is_deleted));
-        $this->hideSenderStatus($conversation, $messages);
+        // Extras: if one of them breaks, the chat must still open with its messages.
+        try { \App\Models\Message::fillProducts($messages->filter(fn ($m) => !$m->is_deleted)); }
+        catch (\Throwable $e) { \Illuminate\Support\Facades\Log::error('messages(): fillProducts failed: ' . $e->getMessage()); }
+        try { $this->hideSenderStatus($conversation, $messages); }
+        catch (\Throwable $e) { \Illuminate\Support\Facades\Log::error('messages(): hideSenderStatus failed: ' . $e->getMessage()); }
 
         // Emoji reactions for the whole thread in one query: [{emoji, user_id}]
         $reactionRows = DB::table('message_reactions')->whereIn('message_id', $messages->pluck('id'))
@@ -614,7 +617,11 @@ class ConversationController extends Controller
         if (!$conversation->participants()->where('user_id', Auth::id())->exists()) {
             return response()->json(['message' => 'Unauthorized.'], 403);
         }
-        $conversation->messages()->where('sender_id', '!=', Auth::id())->whereNull('read_at')->update(['read_at' => now(), 'delivered_at' => DB::raw('COALESCE(delivered_at, NOW())')]);
+        $unread = $conversation->messages()->where('sender_id', '!=', Auth::id())->whereNull('read_at');
+        $upTo = (int) (clone $unread)->max('id');
+        $unread->update(['read_at' => now(), 'delivered_at' => DB::raw('COALESCE(delivered_at, NOW())')]);
+        // tell the sender's open chat right away, so their ticks turn orange without a refresh
+        if ($upTo > 0) { try { broadcast(new \App\Events\MessageUpdated($conversation->id, 0, null, null, [], null, null, $upTo))->toOthers(); } catch (\Throwable) {} }
         return response()->json(['ok' => true]);
     }
 

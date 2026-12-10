@@ -54,7 +54,20 @@ class AuthController extends Controller
             'phone' => 'nullable|string|max:20|unique:users,phone',
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
             'role' => 'required|in:buyer,seller',
+            'birth_month' => 'required|integer|between:1,12',
+            'birth_day'   => 'required|integer|between:1,31',
+            'birth_year'  => 'required|integer|between:1900,' . now()->year,
+            'birthday_public' => 'nullable|boolean',
         ]);
+
+        // Date of birth: must be a real date, and the person must be at least 13
+        if (!checkdate((int) $validated['birth_month'], (int) $validated['birth_day'], (int) $validated['birth_year'])) {
+            return back()->withErrors(['birth_month' => 'That date does not exist.'])->withInput();
+        }
+        $dob = \Illuminate\Support\Carbon::create((int) $validated['birth_year'], (int) $validated['birth_month'], (int) $validated['birth_day']);
+        if ($dob->age < 13) {
+            return back()->withErrors(['birth_year' => 'You must be at least 13 to use Flockr.'])->withInput();
+        }
 
         if (User::withTrashed()->where('username', strtolower($validated['username']))->exists()) {
             return back()->withErrors(['username' => 'That username is taken.'])->withInput();
@@ -79,6 +92,13 @@ class AuthController extends Controller
             'role' => $validated['role'],
         ]);
 
+        if (\App\Support\Birthday::enabled()) {
+            \Illuminate\Support\Facades\DB::table('users')->where('id', $user->id)->update([
+                'birth_month' => $validated['birth_month'], 'birth_day' => $validated['birth_day'], 'birth_year' => $validated['birth_year'],
+                'birthday_public' => $validated['birthday_public'] ?? true, 'birthday_prompt_seen_at' => now(),
+            ]);
+        }
+
         // Log in and START A FRESH SESSION FIRST, so everything after this point (job, email) sees the final session id
         Auth::login($user, true);
         $request->session()->regenerate();
@@ -93,7 +113,11 @@ class AuthController extends Controller
         }
 
         // Verify email first (the OTP page), THEN onboarding
-        session(['after_verify' => $user->role === 'seller' ? route('seller.onboarding', [], false) : route('buyer.onboarding', [], false)]);
+        // After the code: profile picture + welcome, and THEN onboarding
+        session([
+            'after_verify'  => route('welcome.setup', [], false),
+            'after_welcome' => $user->role === 'seller' ? route('seller.onboarding', [], false) : route('buyer.onboarding', [], false),
+        ]);
         return redirect()->route('verification.notice');
     }
 
@@ -255,6 +279,16 @@ foreach ($categoryIds as $catId) {
         return $status === Password::PASSWORD_RESET
             ? redirect()->route('login')->with('status', __($status))
             : back()->withErrors(['email' => __($status)]);
+    }
+
+    /** "You're all set!" add a picture, then welcome, then on to onboarding. */
+    public function welcomeSetup(): Response
+    {
+        $u = Auth::user();
+        return Inertia::render('Auth/WelcomeSetup', [
+            'next' => session('after_welcome') ?: route('home', [], false),
+            'me'   => ['username' => $u->username, 'avatar_url' => $u->avatar_url],
+        ]);
     }
 
     public function verifyNotice(): Response|RedirectResponse

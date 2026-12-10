@@ -117,6 +117,12 @@ class OrderAdminController extends Controller
                 'released_at'=> $order->escrow_released_at,
                 'auto_release_at' => $releaseAt,
             ],
+            'receipt'  => $order->getAttribute('confirmed_at') ? [
+                'confirmed_at'   => $order->getAttribute('confirmed_at'),
+                'ip'             => $order->getAttribute('confirmed_ip'),
+                'via_modal'      => (bool) $order->getAttribute('confirmed_via_modal'),
+                'safety_net_until' => $order->getAttribute('safety_net_until'),
+            ] : null,
             'wallet'   => $wallet,
             'notes'    => $notes,
             'timeline' => $timeline,

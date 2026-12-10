@@ -2,6 +2,7 @@ import { Head, Link, useForm } from '@inertiajs/react'
 import axios from 'axios'
 import { useEffect, useRef, useState } from 'react'
 import { RiCheckLine, RiCloseLine, RiEyeLine, RiEyeOffLine, RiLoader4Line, RiMovie2Line, RiShoppingBag3Line } from 'react-icons/ri'
+import DobForm from '@/Components/Birthday/DobForm'
 import AuthShell, { BackButton, IgInput, PrimaryButton } from '@/Components/Auth/AuthShell'
 
 const orange = 'var(--flockr-orange, #FF6B35)'
@@ -63,9 +64,9 @@ export function Login() {
 }
 
 // Instagram order: email -> password -> name -> username -> (how will you use it)
-const STEPS = ['email', 'password', 'name', 'username']
+const STEPS = ['email', 'password', 'name', 'birthday', 'username']
 // which step owns which server error
-const FIELD_STEP = { email: 0, phone: 0, role: 0, password: 1, password_confirmation: 1, name: 2, username: 3 }
+const FIELD_STEP = { email: 0, phone: 0, role: 0, password: 1, password_confirmation: 1, name: 2, birth_month: 3, birth_day: 3, birth_year: 3, username: 4 }
 
 const strength = (p) => {
     let s = 0
@@ -80,6 +81,7 @@ export function Register() {
     const [step, setStep] = useState(0)
     const { data, setData, post, processing, errors, clearErrors } = useForm({
         name: '', username: '', email: '', phone: '', password: '', password_confirmation: '', role: 'buyer',
+        birth_month: null, birth_day: null, birth_year: null, birthday_public: true,
     })
     const [usernameEdited, setUsernameEdited] = useState(false)
     const [status, setStatus] = useState(null) // checking | available | taken
@@ -95,7 +97,7 @@ export function Register() {
 
     // Live availability + ideas (only while on the username step)
     useEffect(() => {
-        if (step !== 3) return
+        if (step !== 4) return
         const u = data.username
         const id = ++reqRef.current
         if (!u || u.length < 3) setStatus(null)
@@ -111,12 +113,19 @@ export function Register() {
         return () => clearTimeout(t)
     }, [data.username, step])
 
+    const age = (() => {
+        if (!(data.birth_month && data.birth_day && data.birth_year)) return null
+        const t = new Date(); let a = t.getFullYear() - data.birth_year
+        if (t.getMonth() + 1 < data.birth_month || (t.getMonth() + 1 === data.birth_month && t.getDate() < data.birth_day)) a--
+        return a
+    })()
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())
     const pwScore = strength(data.password)
     const valid = [
         emailOk,
         data.password.length >= 8 && data.password === data.password_confirmation,
         data.name.trim().length >= 2,
+        !!(data.birth_month && data.birth_day && data.birth_year) && age >= 13,
         data.username.length >= 3 && status !== 'taken' && status !== 'checking',
     ]
 
@@ -139,6 +148,7 @@ export function Register() {
         ['Create your account', "We'll send a 6-digit code to confirm your email"],
         ['Create a password', 'Use at least 8 characters'],
         ["What's your name?", 'This is how people will see you'],
+        ["When's your birthday?", 'We use it to keep content suitable for your age'],
         ['Pick a username', 'Up to 15 characters: letters, numbers, _ and .'],
     ]
     const isLast = step === STEPS.length - 1
@@ -175,6 +185,15 @@ export function Register() {
                     )}
 
                     {step === 3 && (
+                        <>
+                            <DobForm requireYear value={{ month: data.birth_month, day: data.birth_day, year: data.birth_year, public: data.birthday_public }}
+                                onChange={(v) => { setData(d => ({ ...d, birth_month: v.month, birth_day: v.day, birth_year: v.year, birthday_public: v.public })) }} />
+                            {age !== null && age < 13 && <p style={{ margin: '12px 4px 0', fontSize: 13, color: '#f87171' }}>You must be at least 13 to use Flockr.</p>}
+                            {(errors.birth_month || errors.birth_day || errors.birth_year) && <p style={{ margin: '12px 4px 0', fontSize: 13, color: '#f87171' }}>{errors.birth_year || errors.birth_month || errors.birth_day}</p>}
+                        </>
+                    )}
+
+                    {step === 4 && (
                         <>
                             <IgInput label="Username" value={data.username} maxLength={15} error={errors.username || (status === 'taken' ? 'That username is taken.' : null)} autoCapitalize="none" autoFocus
                                 onChange={(e) => { setUsernameEdited(true); setData('username', e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, '').slice(0, 15)) }}

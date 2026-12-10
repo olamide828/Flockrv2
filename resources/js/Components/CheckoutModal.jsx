@@ -1,4 +1,5 @@
 import axios from 'axios';
+import ReturnPolicyNote from '@/Components/Order/ReturnPolicyNote';
 import { useEffect, useState } from 'react';
 import ConfirmModal from '@/Components/Community/ConfirmModal';
 import {
@@ -731,6 +732,8 @@ const platformFee = (isMultiSeller ? !missingSellerRate : !!selectedRate) ? DELI
                                     <div style={{ height: 1, background: 'rgba(255,255,255,0.07)' }} />
                                     <Row label="Total" value={'₦' + grandTotal.toLocaleString()} bold />
                                 </div>
+
+                                <ReturnPolicyNote productIds={items.map(i => i.product?.id ?? i.product_id)} />
 
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', background: 'rgba(16,185,129,0.06)', border: '1px solid rgba(16,185,129,0.15)', borderRadius: 12 }}>
                                     <RiShieldCheckLine size={14} color="#10B981" />

@@ -52,6 +52,7 @@ import PostCard from '@/Components/Community/PostCard';
 import BadgesDisplay from '@/Components/BadgesDisplay';
 import LevelStreakChip from '@/Components/LevelStreakChip';
 import VerifiedBadge from '@/Components/VerifiedBadge';
+import BirthdayMark from '@/Components/Birthday/BirthdayMark'
 import SubscriptionSuccessSheet from '@/Components/SubscriptionSuccessSheet';
 import ConfirmModal from '@/Components/Community/ConfirmModal'
 import { StoryRingOverlay } from '@/Components/Story/StoryRing'
@@ -922,7 +923,7 @@ return (
                                             <p style={{ color: '#fff', fontSize: 28, fontWeight: 600, margin: '0 0 4px' }}>{profileUser.name}</p>
                                         )}
                                       
-<VerifiedBadge type={profileUser.verification_type} size={20} />
+<VerifiedBadge type={profileUser.verification_type} size={20} /><BirthdayMark userId={profileUser.id} size={20} />
                                         {isOwnProfile && profileUser.role === 'seller' && (
     profileUser.has_active_subscription ? (
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '4px 12px', background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.3)', borderRadius: 999, color: '#3B82F6', fontSize: 12, fontWeight: 700 }}>
@@ -1194,7 +1195,7 @@ return (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                                 <p style={{ color: '#fff', fontWeight: 700, fontSize: 15, margin: 0 }}>{profileUser.name}</p>
                                 
-<VerifiedBadge type={profileUser.verification_type} size={14} />
+<VerifiedBadge type={profileUser.verification_type} size={14} /><BirthdayMark userId={profileUser.id} size={14} />
                                 {isOwnProfile && profileUser.role === 'seller' && (
     profileUser.has_active_subscription ? (
         <span style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '4px 12px', background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.3)', borderRadius: 999, color: '#3B82F6', fontSize: 12, fontWeight: 700 }}>

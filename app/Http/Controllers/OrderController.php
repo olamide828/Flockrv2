@@ -46,7 +46,22 @@ class OrderController extends Controller
         abort_unless($order->buyer_id === $userId || $order->seller_id === $userId, 403);
 
         $order->load(['video:id,thumbnail_url']);
-        return Inertia::render('Order/Show', ['order' => app(\App\Services\OrderTrackingService::class)->present($order)]);
+        $returns = app(\App\Services\ReturnService::class);
+        $ret = $returns->eligibility($order);
+        $rd = \App\Models\Dispute::where('order_id', $order->id)->where('type', 'return')->first();
+        return Inertia::render('Order/Show', [
+            'order'  => app(\App\Services\OrderTrackingService::class)->present($order),
+            'return' => [
+                'eligibility' => $ret,
+                'policy'      => $ret['policy'],
+                'case'        => $rd ? [
+                    'id' => $rd->id, 'status' => $rd->return_status, 'reason' => $rd->return_reason,
+                    'reason_label' => config("returns.reasons.{$rd->return_reason}.label"),
+                    'shipping_by' => $rd->shipping_by, 'seller_deadline_at' => $rd->seller_deadline_at, 'ship_back_deadline_at' => $rd->ship_back_deadline_at,
+                    'tracking' => $rd->return_tracking, 'refund_amount' => $rd->refund_amount, 'seller_note' => $rd->seller_note, 'description' => $rd->description,
+                ] : null,
+            ],
+        ]);
     }
 
     public function success(Request $request): Response|\Illuminate\Http\RedirectResponse
@@ -464,7 +479,7 @@ private function settlePaidBatch(Order $order, string $reference, array $data): 
 
     $order->markAsPaid($reference, (string) $data['id']);
 
-    try { $order->buyer->notify(new NewOrderNotification($order)); } catch (\Throwable) {}
+    try { $order->buyer->notify(new \App\Notifications\OrderStatusNotification($order, 'Order placed', "Your order #{$order->reference} was placed successfully. We'll tell you as soon as it ships.")); } catch (\Throwable) {}
     $this->awardPurchaseBadges($order->buyer_id);
 
     if ($order->checkout_batch_id) {
@@ -474,7 +489,7 @@ private function settlePaidBatch(Order $order, string $reference, array $data): 
             ->get()
             ->each(function (Order $sibling) use ($reference, $data) {
                 $sibling->markAsPaid($reference, (string) $data['id']);
-                try { $sibling->buyer->notify(new NewOrderNotification($sibling)); } catch (\Throwable) {}
+                try { $sibling->buyer->notify(new \App\Notifications\OrderStatusNotification($sibling, 'Order placed', "Your order #{$sibling->reference} was placed successfully. We'll tell you as soon as it ships.")); } catch (\Throwable) {}
             });
     }
 }
@@ -605,7 +620,7 @@ private function settlePaidBatch(Order $order, string $reference, array $data): 
         ]);
     }
 
-    public function confirmReceipt(Order $order): JsonResponse
+    public function confirmReceipt(Request $request, Order $order): JsonResponse
 {
     if ($order->buyer_id !== Auth::id()) {
         return response()->json(['message' => 'Unauthorized.'], 403);
@@ -614,6 +629,19 @@ private function settlePaidBatch(Order $order, string $reference, array $data): 
     if ($order->status !== 'delivered') {
         return response()->json(['message' => 'This order has not been marked delivered yet.'], 422);
     }
+
+    // The buyer must tick "I have checked my item and it is correct" in the confirm window.
+    if (!$request->boolean('checked')) {
+        return response()->json(['message' => 'Please confirm that you have checked your item.'], 422);
+    }
+
+    // Proof of the buyer's decision (used if a dispute comes up later)
+    $order->forceFill([
+        'confirmed_at'        => now(),
+        'confirmed_ip'        => $request->ip(),
+        'confirmed_via_modal' => true,
+        'safety_net_until'    => now()->addHours((int) config('returns.safety_net_hours', 24)),
+    ])->save();
 
     $order->releaseEscrow('Buyer confirmed receipt early');
 

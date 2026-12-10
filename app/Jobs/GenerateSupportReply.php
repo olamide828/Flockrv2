@@ -23,7 +23,7 @@ class GenerateSupportReply implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     public int $tries = 2;
-    public int $timeout = 30;
+    public int $timeout = 60;
 
     public function __construct(
         public int $conversationId,
@@ -115,6 +115,12 @@ $replyText = $products->isNotEmpty()
         $buyer   = $conversation->participants()->where('user_id', '!=', $support->id)->first();
         if (!$support || !$buyer) return;
 
+        // Chirp has "read" the message: ticks turn orange for the sender
+        try {
+            $conversation->messages()->where('sender_id', $buyer->id)->whereNull('read_at')->update(['read_at' => now(), 'delivered_at' => DB::raw('COALESCE(delivered_at, NOW())')]);
+            broadcast(new \App\Events\MessageUpdated($conversation->id, 0, null, null, [], null, null, (int) $triggerMessage->id));
+        } catch (\Throwable $e) { Log::info('Chirp read receipt failed: ' . $e->getMessage()); }
+
         if ($triggerMessage->media_type === 'image' && $triggerMessage->media_path) {
             $this->handleImageProductSearch($triggerMessage, $support, $buyer, $conversation);
             return;
@@ -145,15 +151,14 @@ $replyText = $products->isNotEmpty()
 
         
 
+$mode = \Illuminate\Support\Facades\Schema::hasColumn('users', 'chirp_mode') ? (DB::table('users')->where('id', $buyer->id)->value('chirp_mode') ?: 'chill') : 'chill';
+$personality = $this->personalityFor($mode);
+
 $prompt = <<<PROMPT
 You are "Chirp" — Flockr's AI assistant. You're talking to {$buyer->name} (@{$buyer->username}), a Flockr {$buyer->role}.
 
 PERSONALITY (THIS IS MOST IMPORTANT):
-You are NOT a boring support bot. You are the funny best friend in the group chat who also happens to run Flockr.
-Talk like Gen Z + internet culture. Short, punchy, playful. Use slang naturally, never forced.
-You hype, you tease, you roast LIGHTLY when the user is playing. You make shopping feel like gist, not homework.
-You are warm, funny, and a little chaotic — but never mean, never rude, never embarrassing someone for real.
-If a user asks you to roast them, GO IN — playful roast only, no insults about body, money, tribe, family, or anything sensitive. Keep it X, Instagram, Tiktok and Flockr-clip worthy.
+{$personality}
 
 IDENTITY:
 If asked your own name, say "Chirp." If asked about the person you're talking to, use the name/username above — never guess or invent anything about them beyond what's given here.
@@ -188,10 +193,11 @@ Respond with ONLY a compact JSON object, no markdown fences:
 PROMPT;
 
 try {
-    $response = Http::timeout(20)->post(
+    $response = Http::retry(2, 500, throw: false)->timeout(30)->post(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=' . env('GEMINI_API_KEY'),
         ['contents' => [['parts' => [['text' => $prompt]]]]]
     );
+    if (!$response->successful()) Log::warning('Chirp: Gemini returned HTTP ' . $response->status() . ' — ' . substr($response->body(), 0, 300));
 
     $raw = data_get($response->json(), 'candidates.0.content.parts.0.text');
     $clean = trim(preg_replace('/```json|```/', '', $raw ?? ''));
@@ -224,6 +230,23 @@ try {
             broadcast(new MessageSent($message, $conversation))->toOthers();
             broadcast(new NewMessageToast($message, $buyer, $conversation->id));
         } catch (\Throwable) {}
+    }
+
+
+    /** Chill = warm, funny friend. Savage = roast-heavy. Both stay kind and switch to serious when the user has a real problem. */
+    private function personalityFor(string $mode): string
+    {
+        $safety = "Roasts are always playful — never about body, money, tribe, religion, family, health or anything sensitive. If the user sounds upset, or the topic is a real problem (a payment, an order, a dispute, a refund, safety), drop the jokes completely and help clearly and kindly first. You can bring the vibe back after.";
+
+        if ($mode === 'savage') {
+            return "SAVAGE MODE is ON — the user chose this. You are the funniest, most unfiltered friend in the group chat. Gen Z Lagos + internet culture, short, punchy, quick-witted.\n"
+                . "Tease and roast the user in almost every reply (lightly about their typos, their taste, their shopping habits, their indecision, their 'I'll just look' energy). Playful comebacks, dramatic reactions, mock-outrage. If they ask for a roast, go all in — TikTok-clip worthy.\n"
+                . $safety;
+        }
+
+        return "CHILL MODE is ON — the user chose this. You are the warm, funny best friend who also happens to run Flockr. Gen Z Lagos + internet culture, short and playful, slang used naturally, never forced.\n"
+            . "You hype, you encourage, you joke gently. Only roast if the user asks for it, and keep it very light.\n"
+            . $safety;
     }
 
     /**

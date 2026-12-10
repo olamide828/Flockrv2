@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import axios from 'axios'
+import MediaPicker from '@/Components/Common/MediaPicker'
 import {
   RiCloseLine, RiAlertLine, RiImageAddLine, RiLoader4Line, RiCheckLine,
 } from 'react-icons/ri'
@@ -16,24 +17,9 @@ const REASONS = [
 export default function DisputeModal({ order, onClose, onSubmitted }) {
   const [reason,       setReason]       = useState('')
   const [description,  setDescription]  = useState('')
-  const [photoFiles,   setPhotoFiles]   = useState([])
-  const [photoPreviews,setPhotoPreviews]= useState([])
+  const [files,        setFiles]        = useState([])
   const [submitting,   setSubmitting]   = useState(false)
   const [error,        setError]        = useState('')
-  const [videoFile, setVideoFile] = useState(null)
-
-  const handlePhoto = e => {
-    const files = Array.from(e.target.files ?? []).slice(0, 3 - photoFiles.length)
-    if (!files.length) return
-    setPhotoFiles(prev => [...prev, ...files])
-    setPhotoPreviews(prev => [...prev, ...files.map(f => URL.createObjectURL(f))])
-    e.target.value = ''
-  }
-  const removePhoto = i => {
-    URL.revokeObjectURL(photoPreviews[i])
-    setPhotoFiles(prev => prev.filter((_, idx) => idx !== i))
-    setPhotoPreviews(prev => prev.filter((_, idx) => idx !== i))
-  }
 
   const handleSubmit = async () => {
     if (!reason)              { setError('Please select a reason.'); return }
@@ -44,8 +30,9 @@ export default function DisputeModal({ order, onClose, onSubmitted }) {
       const fd = new FormData()
       fd.append('reason', reason)
       fd.append('description', description.trim())
-      photoFiles.forEach(f => fd.append('photos[]', f))
-      if (videoFile) fd.append('video', videoFile)
+      files.filter(f => f.type.startsWith('image/')).slice(0, 3).forEach(f => fd.append('photos[]', f))
+      const vid = files.find(f => f.type.startsWith('video/'))
+      if (vid) fd.append('video', vid)
       const { data } = await axios.post(`/api/orders/${order.id}/disputes`, fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
@@ -105,40 +92,15 @@ export default function DisputeModal({ order, onClose, onSubmitted }) {
           </div>
 
           <div>
-            <p style={lbSt}>Photo evidence <span style={{ fontWeight: 400, textTransform: 'none' }}>(up to 3, optional)</span></p>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {photoPreviews.map((url, i) => (
-                <div key={i} style={{ position: 'relative', width: 80, height: 80 }}>
-                  <img src={url} alt="" style={{ width: 80, height: 80, objectFit: 'cover', borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)' }} />
-                  <button onClick={() => removePhoto(i)} style={{ position: 'absolute', top: -7, right: -7, width: 22, height: 22, borderRadius: '50%', background: '#0a0a0a', border: '1.5px solid rgba(255,255,255,0.2)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', padding: 0 }}>
-                    <RiCloseLine size={12} />
-                  </button>
-                </div>
-              ))}
-              {photoFiles.length < 3 && (
-                <label style={{ width: 80, height: 80, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 5, background: 'rgba(255,255,255,0.03)', border: '1.5px dashed rgba(255,255,255,0.1)', borderRadius: 12, cursor: 'pointer', color: 'rgba(255,255,255,0.3)' }}>
-                  <RiImageAddLine size={22} color="rgba(255,255,255,0.25)" />
-                  <span style={{ fontSize: 10, fontWeight: 600 }}>Add photo</span>
-                  <input type="file" accept="image/*" multiple onChange={handlePhoto} style={{ display: 'none' }} />
-                </label>
-              )}
-            </div>
+            <p style={lbSt}>Photo / video evidence <span style={{ fontWeight: 400, textTransform: 'none' }}>(up to 3 photos and 1 video, optional)</span></p>
+            <MediaPicker files={files} max={4} label="Add photo or video"
+              onChange={(list) => {
+                const imgs = list.filter(f => f.type.startsWith('image/')).slice(0, 3)
+                const vid  = list.filter(f => f.type.startsWith('video/')).slice(0, 1)
+                if (vid[0] && vid[0].size > 20 * 1024 * 1024) { setError('Video must be 20MB or less.'); return }
+                setError(''); setFiles([...imgs, ...vid])
+              }} />
           </div>
-
-          <div>
-  <p style={lbSt}>Video evidence <span style={{ fontWeight: 400, textTransform: 'none' }}>(optional, max 20MB)</span></p>
-  {videoFile ? (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 12 }}>
-      <span style={{ color: '#fff', fontSize: 13, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{videoFile.name}</span>
-      <button onClick={() => setVideoFile(null)} style={{ background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer' }}><RiCloseLine size={16} /></button>
-    </div>
-  ) : (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 16px', background: 'rgba(255,255,255,0.03)', border: '1.5px dashed rgba(255,255,255,0.1)', borderRadius: 12, cursor: 'pointer', color: 'rgba(255,255,255,0.5)', fontSize: 13 }}>
-      Add a short video
-      <input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={e => setVideoFile(e.target.files?.[0] ?? null)} style={{ display: 'none' }} />
-    </label>
-  )}
-</div>
 
           {error && (
             <div style={{ padding: '10px 14px', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)', borderRadius: 10 }}>

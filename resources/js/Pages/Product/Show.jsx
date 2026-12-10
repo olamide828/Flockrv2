@@ -1,4 +1,5 @@
 import ProductCard from '@/Components/Product/ProductCard';
+import ReturnPolicyNote from '@/Components/Order/ReturnPolicyNote';
 import AppLayout from '@/Layouts/AppLayout';
 import CheckoutModal from '@/Components/CheckoutModal';
 import TrustScoreModal from '@/Components/TrustScoreModal';
@@ -924,6 +925,8 @@ const totalPrice = (effectivePrice * quantity).toLocaleString();
                             ))}
                         </div>
                     </div>
+
+                    <ReturnPolicyNote productIds={[product.id]} style={{ marginTop: 16 }} />
 
                     {/* Tab content */}
                     <div className="mt-4">

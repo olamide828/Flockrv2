@@ -23,7 +23,7 @@ class RefundService
     /**
      * @return array{ok:bool,message:string}
      */
-    public function refund(Order $order): array
+    public function refund(Order $order, ?float $amount = null): array
     {
         if (!$order->paid_at || !$order->paystack_reference) {
             return ['ok' => true, 'message' => 'Order was never paid — nothing to refund.'];
@@ -32,7 +32,7 @@ class RefundService
             return ['ok' => true, 'message' => 'Already refunded.'];
         }
 
-        $amount = $this->amountFor($order);
+        $amount = $amount !== null ? min(round($amount, 2), $this->amountFor($order)) : $this->amountFor($order);
         if ($amount <= 0) {
             $order->update(['refund_status' => 'succeeded', 'refunded_at' => now()]);
             return ['ok' => true, 'message' => 'Nothing to refund (zero total).'];

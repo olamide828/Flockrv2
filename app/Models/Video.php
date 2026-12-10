@@ -140,6 +140,7 @@ class Video extends Model
     public function scopeActive($query)
     {
         // Videos of banned / suspended / deleted creators never show anywhere that uses this scope (feeds, search, sounds, profiles)
+        \App\Support\AgeGate::hideVideos($query);   // minors / unknown age: no mature videos
         return $query->where('videos.status', 'active')->whereNotNull('videos.published_at')
             ->whereNotIn('videos.user_id', function ($q) {
                 $q->select('id')->from('users')->where(function ($w) {

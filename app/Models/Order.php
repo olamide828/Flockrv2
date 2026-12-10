@@ -27,6 +27,7 @@ class Order extends Model
     'seller_earning', 'flockr_fee', 'discount_amount', 'payment_total',
     'refund_status', 'refund_error', 'refunded_at',
     'estimated_delivery', 'eta_text',
+    'escrow_paused_at', 'delivered_at_original', 'confirmed_at', 'confirmed_ip', 'confirmed_via_modal', 'safety_net_until', 'refund_amount',
 ];
 
     protected $casts = [
@@ -44,6 +45,11 @@ class Order extends Model
         'payment_total'           => 'decimal:2',
         'escrow_released_at'      => 'datetime',
         'last_rating_reminder_at' => 'datetime',
+        'escrow_paused_at'        => 'datetime',
+        'delivered_at_original'   => 'datetime',
+        'confirmed_at'            => 'datetime',
+        'safety_net_until'        => 'datetime',
+        'confirmed_via_modal'     => 'boolean',
     ];
 
     protected static function boot(): void
@@ -126,7 +132,7 @@ class Order extends Model
     {
         return $query->whereNotNull('paid_at')
             ->whereNull('escrow_released_at')
-            ->whereIn('status', ['paid', 'confirmed', 'processing', 'shipped', 'delivered', 'disputed']);
+            ->whereIn('status', ['paid', 'confirmed', 'processing', 'shipped', 'delivered', 'disputed', 'return_requested', 'return_approved']);
     }
 
     public function scopeForSeller($query, int $sellerId)
@@ -265,6 +271,66 @@ public function reverseSellerCredit(string $reason): void
     } catch (\Illuminate\Database\QueryException $e) {
         Log::info("Seller credit already reversed for order {$this->reference}");
     }
+}
+
+/**
+ * A return was requested: stop the seller's release timer. We remember when it stopped so it can carry on from there.
+ * No-op if the money was already released.
+ */
+public function pauseEscrow(): void
+{
+    if ($this->escrow_released_at) return;
+    $this->forceFill([
+        'escrow_paused_at'      => now(),
+        'delivered_at_original' => $this->delivered_at_original ?? $this->delivered_at,
+    ])->save();
+}
+
+/**
+ * The return was cancelled or closed without a refund: put the order back to "delivered" and let the release timer
+ * carry on from where it stopped, but never with less than 24h left (so the seller isn't paid the minute it resumes).
+ */
+public function resumeEscrow(): void
+{
+    $days = (int) config('returns.escrow_days', 3);
+    $minLeft = (int) config('returns.min_escrow_hours_left', 24);
+    $attrs = ['status' => 'delivered'];
+    if ($this->escrow_paused_at && $this->delivered_at && !$this->escrow_released_at) {
+        $elapsedH = max(0, $this->delivered_at->diffInHours($this->escrow_paused_at, false));
+        $leftH = max($minLeft, $days * 24 - $elapsedH);
+        $attrs['delivered_at'] = now()->subHours($days * 24 - $leftH);
+    }
+    $attrs['escrow_paused_at'] = null;
+    $this->forceFill($attrs)->save();
+}
+
+/**
+ * Money side of a refund (full or partial). Seller share is pro-rata.
+ *  - Not released yet: seller still gets the part that was NOT refunded; nothing to claw back.
+ *  - Already released: the refunded part is taken back from the seller's wallet (it may go negative; they repay from future sales).
+ */
+public function settleRefund(float $amount, string $reason): void
+{
+    $total = (float) $this->total;
+    $fraction = $total > 0 ? min(1, max(0, $amount / $total)) : 1;
+    $sellerAmount = $this->sellerAmount();
+    $wallet = app(\App\Services\WalletService::class);
+
+    if ($this->escrow_released_at) {
+        $take = round($sellerAmount * $fraction, 2);
+        if ($take > 0) {
+            try { $wallet->post(userId: $this->seller_id, type: 'debit', amount: $take, source: 'refund', orderId: $this->id, description: $reason, allowNegative: true); }
+            catch (\Illuminate\Database\QueryException $e) { Log::info("Seller credit already reversed for order {$this->reference}"); }
+        }
+    } elseif ($fraction < 1) {
+        $keep = round($sellerAmount * (1 - $fraction), 2);
+        if ($keep > 0) {
+            try { $wallet->post(userId: $this->seller_id, type: 'credit', amount: $keep, source: 'sale', orderId: $this->id, description: "Sale from order {$this->reference} — kept part after a partial refund"); }
+            catch (\Illuminate\Database\QueryException $e) {}
+            $this->forceFill(['escrow_released_at' => now()])->save();
+        }
+    }
+    $this->forceFill(['refund_amount' => round($amount, 2), 'escrow_paused_at' => null])->save();
 }
 
 /**

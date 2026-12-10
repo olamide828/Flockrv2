@@ -612,6 +612,11 @@ private function changePercent(int $sellerId, string $metric, int $days): float
         $seller = Auth::user();
         $amt    = round((float) $validated['amount'], 2);
 
+        $bal = app(\App\Services\WalletService::class)->balance($seller->id);
+        if ($bal < 0) {
+            return response()->json(['message' => 'You owe ₦' . number_format(-$bal, 2) . ' from returned orders. Payouts are paused until it is repaid (it also comes off your next sales automatically).'], 422);
+        }
+
         if (!$seller->paystack_recipient_code) {
             return response()->json(['message' => 'Please connect a bank account in Settings before requesting a payout.'], 422);
         }

@@ -78,6 +78,7 @@ Route::post('/email/verify-code', [AuthController::class, 'verifyCode'])->middle
     Route::get('/suspended', [SuspensionController::class, 'show'])->name('suspended');
 Route::post('/suspended/appeal', [SuspensionController::class, 'appeal'])->name('suspended.appeal');
 
+    Route::get('/welcome-setup', [AuthController::class, 'welcomeSetup'])->name('welcome.setup');
     Route::get('/onboarding', [BuyerOnboardingController::class, 'show'])->name('buyer.onboarding');
     Route::post('/onboarding', [BuyerOnboardingController::class, 'store'])->name('buyer.onboarding.store');
     Route::post('/onboarding/skip', [BuyerOnboardingController::class, 'skip'])->name('buyer.onboarding.skip');
@@ -110,6 +111,7 @@ Route::get('/{roomSlug}/@{username}/media/{messageId}', [CommunityController::cl
     Route::get('/orders/success', [OrderController::class, 'success'])->name('orders.success');
     Route::get('/orders/callback', [OrderController::class, 'paystackCallback'])->name('orders.callback');
     Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
+    Route::get('/seller/repay/callback', [\App\Http\Controllers\ReturnController::class, 'repayCallback']);
     Route::get('/orders/{order}/tracking', [OrderController::class, 'tracking'])->name('orders.tracking');
 
     Route::get('/settings/profile', [SettingsController::class, 'profile'])->name('settings.profile');

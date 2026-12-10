@@ -32,10 +32,11 @@ function Thread({ id, onChanged }) {
   const resolve = async () => {
     const v = await confirm({
       title: 'Resolve this dispute',
-      message: `Refund buyer: the order is marked refunded, the seller credit is reversed and ${naira(o?.total)} goes back through Paystack. Release to seller: escrow is released to the seller now. Both are final.`,
+      message: `Refund buyer: the order is marked refunded, the seller credit is reversed and ${naira(o?.total)} goes back through Paystack. Release to seller: escrow is released to the seller now. Both are final. For a partial refund, enter an amount below (the seller's share is adjusted in proportion).`,
       confirmLabel: 'Resolve dispute',
       fields: [
         { key: 'outcome', label: 'Outcome', value: 'refund_buyer', options: [{ value: 'refund_buyer', label: 'Refund the buyer' }, { value: 'release_seller', label: 'Release money to the seller' }] },
+        { key: 'refund_amount', label: 'Partial refund in ₦ (optional, only if refunding the buyer; empty = refund everything)' },
         { key: 'resolution_note', label: 'Resolution note (sent to both parties)', multiline: true, required: true },
       ],
     })
@@ -52,7 +53,7 @@ function Thread({ id, onChanged }) {
       {o?.refund_status === 'failed' && <div className="a-error"><span>{o.refund_error || 'The refund failed.'} Retry it from the order page.</span></div>}
 
       <KV items={[
-        ['Reason', d.reason], ['Order total', o ? naira(o.total) : null], ['Opened', fmtDate(d.created_at, true)],
+        [d.type === 'return' ? 'Return' : 'Dispute', d.reason], d.type === 'return' && ['Return stage', (d.return_status || '').replace(/_/g, ' ')], d.type === 'return' && d.shipping_by && ['Return delivery paid by', d.shipping_by], ['Order total', o ? naira(o.total) : null], ['Opened', fmtDate(d.created_at, true)],
         ['Order status', o?.status], ['Delivered', o?.delivered_at ? fmtDate(o.delivered_at) : null],
         d.resolved_at && ['Resolved', `${fmtDate(d.resolved_at, true)}${d.resolvedBy || d.resolved_by ? ` by ${d.resolvedBy?.name ?? 'admin'}` : ''}`],
         d.resolution_note && ['Resolution', d.resolution_note],
