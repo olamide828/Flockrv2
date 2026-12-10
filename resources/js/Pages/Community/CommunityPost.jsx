@@ -298,12 +298,15 @@ export default function CommunityPost({ post: initPost, comments: initComments }
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('comment')
     if (!id) return
-    const t = setTimeout(() => {
+    // the sheet / replies may still be opening: keep looking for a few seconds
+    let tries = 0, t
+    const look = () => {
       const el = document.querySelector(`[data-comment-id="${id}"]`)
-      if (!el) return
+      if (!el) { if (++tries < 14) t = setTimeout(look, 300); return }
       el.scrollIntoView({ block: 'center', behavior: 'smooth' })
       el.animate?.([{ background: 'rgba(255,107,53,0.32)' }, { background: 'rgba(255,107,53,0.32)', offset: 0.6 }, { background: 'transparent' }], { duration: 2800 })
-    }, 350)
+    }
+    t = setTimeout(look, 350)
     return () => clearTimeout(t)
   }, [])
 

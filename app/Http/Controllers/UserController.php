@@ -65,6 +65,7 @@ class UserController extends Controller
     ->where('status', 'active')
     ->where('stock_quantity', '>', 0)
     ->with('seller:id,name,username,avatar')
+    ->tap(fn ($q) => \App\Support\AgeGate::hideProducts($q))
     ->orderByDesc('created_at')
     ->get();
 

@@ -109,7 +109,7 @@ class StoryController extends Controller
         return response()->json($rows->map(function ($r) use ($seen, $storage, $user, $me) {
             $item = [
                 'id' => $r->id, 'kind' => $r->kind, 'caption' => $r->caption, 'bg_color' => $r->bg_color,
-                'created_at' => $r->created_at, 'expires_at' => $r->expires_at,
+                'created_at' => \Illuminate\Support\Carbon::parse($r->created_at)->toIso8601String(), 'expires_at' => \Illuminate\Support\Carbon::parse($r->expires_at)->toIso8601String(),
                 'views_count' => $user->id === $me ? (int) $r->views_count : null,
                 'viewed' => $seen->has($r->id),
                 'media_url' => $r->media_path ? $storage->url($r->media_path) : null,
@@ -124,7 +124,7 @@ class StoryController extends Controller
                 $item['shared'] = $v ? ['type' => 'video', 'ulid' => $v->ulid, 'title' => $v->title, 'thumbnail' => $v->thumbnail_url_full, 'stream' => $v->video_stream_url, 'owner' => $this->owner($v->user), 'url' => "/@{$v->user?->username}/video/{$v->ulid}"] : ['type' => 'gone'];
             } elseif ($r->kind === 'post_ref') {
                 $p = Post::with(['user:id,name,username,avatar', 'media'])->find($r->ref_id);
-                $item['shared'] = $p ? ['type' => 'post', 'id' => $p->id, 'content' => mb_substr((string) $p->content, 0, 600), 'media' => $p->media->take(1)->values(), 'owner' => $this->owner($p->user), 'url' => "/community/posts/{$p->id}"] : ['type' => 'gone'];
+                $item['shared'] = $p ? ['type' => 'post', 'id' => $p->id, 'content' => mb_substr((string) $p->content, 0, 600), 'media' => $p->media->take(1)->map(fn ($m) => ['url' => $m->media_url ?? $m->url ?? null, 'type' => $m->media_type ?? $m->type ?? 'image'])->filter(fn ($m) => $m['url'])->values()->all() ?: ($p->media_url ? [['url' => $p->media_url, 'type' => $p->media_type ?? 'image']] : []), 'owner' => $this->owner($p->user), 'url' => "/community/posts/{$p->id}"] : ['type' => 'gone'];
             }
             return $item;
         })->values());
@@ -290,6 +290,6 @@ class StoryController extends Controller
         if (!$row || (int) $row->user_id !== Auth::id()) return response()->json(['message' => 'Not allowed.'], 403);
         $users = DB::table('story_views')->join('users', 'users.id', '=', 'story_views.viewer_id')->where('story_id', $story)->where('story_views.viewer_id', '!=', $row->user_id)
             ->orderByDesc('story_views.created_at')->limit(200)->get(['users.id', 'users.name', 'users.username', 'users.avatar', 'story_views.created_at as at']);
-        return response()->json($users->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'username' => $u->username, 'avatar_url' => \App\Models\User::find($u->id)?->avatar_url, 'at' => $u->at]));
+        return response()->json($users->map(fn ($u) => ['id' => $u->id, 'name' => $u->name, 'username' => $u->username, 'avatar_url' => \App\Models\User::find($u->id)?->avatar_url, 'at' => \Illuminate\Support\Carbon::parse($u->at)->toIso8601String()]));
     }
 }

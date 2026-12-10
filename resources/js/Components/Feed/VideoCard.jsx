@@ -589,7 +589,7 @@ export default function VideoCard({ video, isActive }) {
       <div className={`vc-ui${immersive ? ' vc-hide' : ''}`} style={{ position: 'absolute', right: 10, bottom: 24, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'clamp(8px, 2dvh, 14px)', zIndex: 30 }} onClick={e => e.stopPropagation()}>
         <div style={{ position: 'relative', marginBottom: 0 }}>
           <Link href={video.user?.username ? `/@${video.user.username}` : '#'} onClick={e => e.stopPropagation()}>
-            <div style={{ width: 46, height: 46, borderRadius: '50%', overflow: 'hidden', border: '2.5px solid #fff', background: '#222' }}>
+            <div style={{ width: 46, height: 46, borderRadius: '50%', border: '2.5px solid #fff', background: '#222' }}>
               <Avatar userId={video.user?.id} user={video.user} src={video.user?.avatar_url} name={video.user?.name} size={46} style={{ border: 'none' }} />
             </div>
           </Link>

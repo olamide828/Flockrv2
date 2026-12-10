@@ -99,8 +99,8 @@ class SoundController extends Controller
     public function store(Request $request): JsonResponse
     {
         $user = Auth::user();
-        if (!$user || !in_array($user->role, ['seller', 'admin'], true)) {
-            return response()->json(['message' => 'Only sellers can create sounds.'], 403);
+        if (!$user) {
+            return response()->json(['message' => 'Log in to create sounds.'], 403);
         }
         $isAdmin = $user->role === 'admin';
         if (!$isAdmin && !AppSetting::bool('music.creator_sounds_enabled')) {
@@ -209,8 +209,8 @@ class SoundController extends Controller
     public function epidemicImport(string $trackId): JsonResponse
     {
         $user = Auth::user();
-        if (!$user || !in_array($user->role, ['seller', 'admin'], true)) {
-            return response()->json(['message' => 'Only sellers can use this.'], 403);
+        if (!$user) {
+            return response()->json(['message' => 'Log in to use this.'], 403);
         }
         $es = app(EpidemicSound::class);
         abort_unless($es->enabled(), 404);
@@ -261,8 +261,8 @@ class SoundController extends Controller
     public function freeImport(string $id): JsonResponse
     {
         $user = Auth::user();
-        if (!$user || !in_array($user->role, ['seller', 'admin'], true)) {
-            return response()->json(['message' => 'Only sellers can use this.'], 403);
+        if (!$user) {
+            return response()->json(['message' => 'Log in to use this.'], 403);
         }
         $existing = Sound::where('source', 'openverse')->where('external_id', $id)->first();
         if ($existing) {

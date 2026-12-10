@@ -507,7 +507,8 @@ const [storyOpen, setStoryOpen] = useState(false)
 const [storyCreate, setStoryCreate] = useState(false)
 const loadStoryStatus = () => { axios.get(`/api/stories/status/${profileUser.id}`).then(r => setStoryStatus(r.data)).catch(() => {}) }
 useEffect(() => { loadStoryStatus() }, [profileUser.id])
-const onAvatarClick = () => { if (storyStatus?.has_story && !anyBlock) setStoryOpen(true); else setShowAvatarLightbox(true) }
+const [avatarChoice, setAvatarChoice] = useState(false)
+const onAvatarClick = () => { if (storyStatus?.has_story && !anyBlock) setAvatarChoice(true); else setShowAvatarLightbox(true) }
 const [privateTabVideos, setPrivateTabVideos] = useState({})
 const [privateTabLoading, setPrivateTabLoading] = useState(false)
 const [wishlistProducts, setWishlistProducts] = useState(null)
@@ -795,6 +796,16 @@ return (
         {showShareSheet && <ShareProfileSheet user={profileUser} onClose={() => setShowShareSheet(false)} />}
         {storyOpen && <StoryViewer queue={[{ user: { id: profileUser.id, name: profileUser.name, username: profileUser.username, avatar_url: avatarSrc }, is_me: !!isOwnProfile }]} onClose={() => { setStoryOpen(false); loadStoryStatus() }} onChanged={loadStoryStatus} />}
         {storyCreate && <StoryCreator onClose={() => setStoryCreate(false)} onPosted={() => { loadStoryStatus(); setStoryOpen(false) }} />}
+        {avatarChoice && (
+            <div onClick={() => setAvatarChoice(false)} style={{ position: 'fixed', inset: 0, zIndex: 998, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'flex-end' }}>
+                <div onClick={e => e.stopPropagation()} style={{ width: '100%', background: '#161616', borderRadius: '22px 22px 0 0', padding: '14px 16px calc(env(safe-area-inset-bottom) + 16px)' }}>
+                    {[['View story', () => { setAvatarChoice(false); setStoryOpen(true) }], ['View profile photo', () => { setAvatarChoice(false); setShowAvatarLightbox(true) }]].map(([label, fn]) => (
+                        <button key={label} onClick={fn} style={{ width: '100%', height: 52, background: 'none', border: 'none', borderBottom: '1px solid rgba(255,255,255,0.07)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>{label}</button>
+                    ))}
+                    <button onClick={() => setAvatarChoice(false)} style={{ width: '100%', height: 52, background: 'none', border: 'none', color: 'rgba(255,255,255,0.55)', fontSize: 15, cursor: 'pointer' }}>Cancel</button>
+                </div>
+            </div>
+        )}
         {showAvatarLightbox && <AvatarLightbox user={profileUser} onClose={() => setShowAvatarLightbox(false)} />}
 
         {showUnfollowConfirm && (

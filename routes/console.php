@@ -45,13 +45,20 @@ Schedule::command('birthdays:notify')->dailyAt('07:00')->withoutOverlapping();
 
 Schedule::command('orders:expire-pending')->daily();
 
-Artisan::command('terminal:register-webhook', function() {
-    $response = \Illuminate\Support\Facades\Http::withHeaders([
+Artisan::command('terminal:register-webhook {--list : only show webhooks already registered}', function () {
+    // Same base URL the app uses for shipments, so sandbox keys register on sandbox and live keys on live.
+    $base = rtrim(config('services.terminal.base_url', 'https://sandbox.terminal.africa/v1'), '/');
+    $live = !str_contains($base, 'sandbox');
+    $http = \Illuminate\Support\Facades\Http::withHeaders([
         'Authorization' => 'Bearer ' . config('services.terminal.secret_key'),
         'Content-Type'  => 'application/json',
-    ])->post('https://sandbox.terminal.africa/v1/webhooks', [
-        'url'    => url('/api/webhooks/terminal') . (config('flockr_shipping.webhook_token') ? '?token=' . config('flockr_shipping.webhook_token') : ''),
-        'live'   => false,
+    ]);
+    if ($this->option('list')) { $this->info(json_encode($http->get($base . '/webhooks')->json(), JSON_PRETTY_PRINT)); return; }
+    $url = url('/api/webhooks/terminal') . (config('flockr_shipping.webhook_token') ? '?token=' . config('flockr_shipping.webhook_token') : '');
+    $this->line('Registering: ' . preg_replace('/token=.*/', 'token=***', $url) . ($live ? ' (LIVE)' : ' (sandbox)'));
+    $response = $http->post($base . '/webhooks', [
+        'url'    => $url,
+        'live'   => $live,
         'name'   => 'Flockr Shipment Updates',
         'events' => ['shipment.created','shipment.dropped-off','shipment.in-transit','shipment.tracking_updated','shipment.updated','shipment.delivered','shipment.returned','shipment.cancelled'],   // names exactly as Terminal lists them
     ])->json();

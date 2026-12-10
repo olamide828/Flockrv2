@@ -17,7 +17,7 @@ import outbox from '@/lib/outbox'
 import GlassComposer from '@/Components/Chat/GlassComposer'
 import AudioBubble from '@/Components/Chat/AudioBubble'
 import { GLASS } from '@/Components/Chat/glass'
-import MessageActionMenu, { ReactionChips, ReactionSheet, toggleMyReaction } from '@/Components/Chat/MessageActionMenu'
+import MessageActionMenu, { ReactionChips, ReactionSheet, toggleMyReaction, rectOf } from '@/Components/Chat/MessageActionMenu'
 import Ticks, { tickState } from '@/Components/Chat/Ticks'
 import MentionText from '@/Components/Common/MentionText'
 import { mergeIncoming, settleOptimistic, markFailed, markSending, isNetworkFailure, useElementHeight } from '@/Components/Chat/useChatMessages'
@@ -363,7 +363,7 @@ useEffect(() => {
   // The rect is read right away (not inside the timer), when the row element is certainly still there.
   const openMenuFor = (rowEl, msg) => {
     const bubble = rowEl?.querySelector?.('[data-bubble]') ?? rowEl
-    const rect = bubble?.getBoundingClientRect()
+    const rect = rectOf(bubble)
     if (rect) setMsgAction({ msg, rect })
   }
   const onPressStart = (e, msg) => {

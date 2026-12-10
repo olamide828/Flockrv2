@@ -361,7 +361,6 @@ export default function Upload({ products: initialProducts = [] }) {
 
     // ── Upload ────────────────────────────────────────────────────────────────
     const handlePhotoUpload = async () => {
-        if (!title.trim()) { setErrors({ title: 'Please add a title' }); return }
         if (!rights) { setErrors({ rights: 'Please confirm you have the rights to these photos.' }); return }
         setUploading(true); setErrors({}); setProgress(0); setUploadLabel('Preparing photos…')
         try {
@@ -413,7 +412,6 @@ export default function Upload({ products: initialProducts = [] }) {
     const handleUpload = async () => {
         if (photoMode) return handlePhotoUpload()
         if (!videoFile) { setErrors({ video: 'No video selected' }); setStage('camera'); return }
-        if (!title.trim()) { setErrors({ title: 'Please add a title' }); return }
         setUploading(true); setErrors({}); setProgress(0)
 
         try {
@@ -715,7 +713,7 @@ export default function Upload({ products: initialProducts = [] }) {
                         </div>
 
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                            <SCard title="Title *">
+                            <SCard title="Title">
                                 <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Give your video a catchy title…" maxLength={100} style={S.inp} />
                                 <CHint n={title.length} max={100} />
                                 {errors.title && <p style={S.errTxt}>{Array.isArray(errors.title) ? errors.title[0] : errors.title}</p>}

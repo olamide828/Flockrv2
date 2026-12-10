@@ -70,7 +70,7 @@ class MiscApiController extends Controller
                 'type' => $u->role,
             ]);
 
-        $products = Product::where('status', 'active')
+        $products = Product::active()
             ->where('name', 'ilike', "%{$q}%")
             ->select(['id', 'name', 'slug', 'seller_id'])
             ->with('seller:id,username')
@@ -242,7 +242,9 @@ class MiscApiController extends Controller
             ->map(fn($w) => trim($w))->filter(fn($w) => mb_strlen($w) > 2)->unique()->take(12);
         if ($words->isEmpty()) return collect();
 
-        $products = Product::where('status', 'active')
+        // Candidates must actually match: a word in the NAME, or two different words in the description.
+        // (One loose word like "fit" in a description used to be enough, which surfaced unrelated products.)
+        $found = Product::active()
             ->whereNotIn('id', array_filter($excludeIds))
             ->where(function ($q) use ($words) {
                 foreach ($words as $w) {
@@ -250,8 +252,17 @@ class MiscApiController extends Controller
                 }
             })
             ->with(['seller' => fn($q) => $q->select('id', 'name', 'username', 'avatar', 'is_verified')->withActiveSubscriptionFlag()])
-            ->limit($limit)->get()
-            ->filter(fn($p) => $p->seller?->username)->values();
+            ->limit(80)->get()
+            ->filter(fn($p) => $p->seller?->username);
+        $products = $found->map(function ($p) use ($words) {
+            $name = mb_strtolower((string) $p->name); $desc = mb_strtolower((string) $p->description);
+            $n = $words->filter(fn($w) => str_contains($name, mb_strtolower($w)))->count();
+            $d = $words->filter(fn($w) => str_contains($desc, mb_strtolower($w)))->count();
+            $p->_score = $n * 3 + $d;
+            $p->_ok = $n >= 1 || $d >= 2;
+            return $p;
+        })->filter(fn($p) => $p->_ok)->sortByDesc('_score')->take($limit)->values();
+        $products->each(function ($p) { $p->offsetUnset('_score'); $p->offsetUnset('_ok'); });
 
         $saved = Auth::id()
             ? DB::table('product_saves')->where('user_id', Auth::id())->whereIn('product_id', $products->pluck('id'))->pluck('product_id')->flip()->all()

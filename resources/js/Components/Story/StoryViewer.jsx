@@ -9,8 +9,9 @@ import SharePanel from '@/Components/Share/SharePanel'
 import ConfirmModal from '@/Components/Community/ConfirmModal'
 
 const DUR = 5000
-const ago = (d) => { const m = Math.max(1, Math.round((Date.now() - new Date(d).getTime()) / 60000)); return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago` }
-const clock = (d) => { try { return new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) } catch { return '' } }
+const toDate = (d) => { if (!d) return new Date(NaN); const s = String(d); return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z') }
+const ago = (d) => { const m = Math.max(1, Math.round((Date.now() - toDate(d).getTime()) / 60000)); if (!Number.isFinite(m)) return ''; return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago` }
+const clock = (d) => { try { return toDate(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) } catch { return '' } }
 
 /**
  * Full-screen story viewer for one person (or a queue of people).
@@ -46,9 +47,9 @@ export default function StoryViewer({ queue, startIndex = 0, onClose, onChanged 
     const person = queue[ui]
     const user = person?.user
     const s = stories?.[i]
-    const frozen = paused || soundOpen || tagsOpen || !!viewers || replyFocus || shareOpen || confirmDel || more || !ready
+    const frozen = paused || soundOpen || tagsOpen || !!viewers || replyFocus || shareOpen || confirmDel || more || pill || !ready
 
-    const nextPerson = useCallback(() => { if (ui + 1 < queue.length) { setUi(ui + 1) } else { onClose() } }, [ui, queue.length, onClose])
+    const nextPerson = useCallback(() => { if (ui + 1 < queue.length) { setUi(ui + 1) } else { setTimeout(onClose, 350) } }, [ui, queue.length, onClose])
     const next = useCallback(() => { if (stories && i + 1 < stories.length) setI(i + 1); else nextPerson() }, [stories, i, nextPerson])
     const prev = useCallback(() => { if (i > 0) setI(i - 1); else if (ui > 0) setUi(ui - 1); else setProgress(0) }, [i, ui])
 
@@ -88,8 +89,8 @@ export default function StoryViewer({ queue, startIndex = 0, onClose, onChanged 
     useEffect(() => { try { if (audioRef.current) audioRef.current.muted = muted } catch {} }, [muted])
     useEffect(() => {
         try { const a = audioRef.current; if (!a) return; frozen ? a.pause() : a.play().catch(() => {}) } catch {}
-        try { const v = vidRef.current; if (!v) return; frozen ? v.pause() : v.play().catch(() => {}) } catch {}
-    }, [frozen, s?.id])
+        try { const v = vidRef.current; if (!v) return; (frozen && ready) ? v.pause() : v.play().catch(() => {}) } catch {}
+    }, [frozen, ready, s?.id])
 
     // timer
     useEffect(() => {
@@ -112,14 +113,23 @@ export default function StoryViewer({ queue, startIndex = 0, onClose, onChanged 
     // lock body scroll
     useEffect(() => { const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = o } }, [])
 
-    const down = () => { held.current = false; holdTimer.current = setTimeout(() => { held.current = true; setPaused(true) }, 220) }
+    const startY = useRef(0)
+    const pillAt = useRef(0)
+    const down = (e) => {
+        held.current = false; startY.current = e.clientY
+        try { e.currentTarget.setPointerCapture?.(e.pointerId) } catch {}
+        holdTimer.current = setTimeout(() => { held.current = true; setPaused(true) }, 220)
+    }
+    const release = () => { clearTimeout(holdTimer.current); held.current = false; setPaused(false) }
     const up = (e) => {
         clearTimeout(holdTimer.current)
+        const dy = e.clientY - startY.current
+        if (dy < -70) { held.current = false; setPaused(false); if (person.is_me && s) openViewers(); return }      // swipe up → who viewed
         if (held.current) { setPaused(false); held.current = false; return }
         const r = e.currentTarget.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width
         if (x < 0.3) prev()
         else if (x > 0.7) next()
-        else if (s?.shared && s.shared.type !== 'gone') setPill(v => !v)
+        else if (s?.shared && s.shared.type !== 'gone') setPill(v => { if (!v) pillAt.current = Date.now(); return !v })
         else next()
     }
 
@@ -131,12 +141,12 @@ export default function StoryViewer({ queue, startIndex = 0, onClose, onChanged 
     const openViewers = async () => { setViewers([]); try { const r = await axios.get(`/api/stories/${s.id}/viewers`); setViewers(r.data || []) } catch {} }
     const go = (url) => { onClose(); router.visit(url) }
 
-    const bg = s?.kind === 'text' ? (s.bg_color || '#ff5c00') : '#000'
+    const bg = s?.kind === 'text' ? (s.bg_color || '#ff5c00') : s?.kind === 'post_ref' ? 'linear-gradient(160deg,#ff5c00,#7c3aed)' : '#000'
 
     return createPortal(
         <div style={{ position: 'fixed', inset: 0, zIndex: 4200, background: '#000', color: '#fff', touchAction: 'manipulation' }}>
             <div style={{ position: 'absolute', inset: 0, background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {s?.kind === 'text' && (
+                {s?.kind === 'text' && !(s.overlays?.length > 0) && (
                     <div style={{ maxHeight: '70%', overflowY: more ? 'auto' : 'hidden', padding: 32, textAlign: 'center', pointerEvents: more ? 'auto' : undefined }} onClick={e => { if (more) e.stopPropagation() }}>
                         <p style={{ margin: 0, fontSize: (s.caption || '').length > 140 ? 22 : 28, fontWeight: 800, lineHeight: 1.3, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{more ? s.caption : clip(s.caption, 220)}</p>
                         {(s.caption || '').length > 220 && <button onClick={e => { e.stopPropagation(); setMore(m => !m) }} style={seeMoreBtn}>{more ? 'See less' : 'See more'}</button>}
@@ -144,10 +154,16 @@ export default function StoryViewer({ queue, startIndex = 0, onClose, onChanged 
                 )}
                 {s && (s.kind === 'photo') && <img key={s.id} src={s.media_url} alt="" onLoad={() => setReady(true)} onError={() => setReady(true)} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />}
                 {s && (s.kind === 'video') && <video ref={vidRef} key={s.id} src={s.media_url} autoPlay playsInline muted={!!s.sound || muted} onLoadedMetadata={e => setVideoDur(e.currentTarget.duration || 8)} onPlaying={() => setReady(true)} onCanPlay={() => setReady(true)} onWaiting={() => setReady(false)} onError={() => setReady(true)} style={{ maxWidth: '100%', maxHeight: '100%' }} />}
-                {s && s.kind === 'video_ref' && s.shared?.type === 'video' && <img key={s.id} src={s.shared.thumbnail} alt="" onLoad={() => setReady(true)} onError={() => setReady(true)} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />}
+                {s && s.kind === 'video_ref' && s.shared?.type === 'video' && (
+                    <>
+                        {s.shared.thumbnail && <img aria-hidden src={s.shared.thumbnail} alt="" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(28px) brightness(.55)', transform: 'scale(1.15)' }} />}
+                        <img key={s.id} src={s.shared.thumbnail} alt="" onLoad={() => setReady(true)} onError={() => setReady(true)} style={{ position: 'relative', maxWidth: '88%', maxHeight: '68%', objectFit: 'contain', borderRadius: 18, boxShadow: '0 12px 40px rgba(0,0,0,.5)' }} />
+                        {s.shared.owner?.username && <span style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(env(safe-area-inset-bottom) + 170px)', textAlign: 'center', fontWeight: 800, fontSize: 15, textShadow: '0 1px 6px rgba(0,0,0,.8)' }}>@{s.shared.owner.username}</span>}
+                    </>
+                )}
                 {s && s.kind === 'post_ref' && s.shared?.type === 'post' && (
                     <div style={{ width: 'min(92%, 420px)', background: '#fff', color: '#111', borderRadius: 18, padding: 18, maxHeight: '70%', overflow: 'hidden' }}>
-                        <strong style={{ fontSize: 14 }}>{s.shared.owner?.name}</strong>
+                        <strong style={{ fontSize: 14 }}>{s.shared.owner?.name}{s.shared.owner?.username ? <span style={{ fontWeight: 500, color: '#777' }}> @{s.shared.owner.username}</span> : null}</strong>
                         <p style={{ margin: '8px 0 0', fontSize: 16, lineHeight: 1.4, overflowWrap: 'anywhere' }}>{s.shared.content}</p>
                         {s.shared.media?.[0]?.url && <img src={s.shared.media[0].url} alt="" style={{ width: '100%', borderRadius: 12, marginTop: 10, maxHeight: 260, objectFit: 'cover' }} />}
                     </div>
@@ -155,12 +171,12 @@ export default function StoryViewer({ queue, startIndex = 0, onClose, onChanged 
                 {s?.shared?.type === 'gone' && <GoneReady onReady={() => setReady(true)} />}
                 {s && s.kind === 'post_ref' && s.shared?.type === 'post' && <GoneReady onReady={() => setReady(true)} silent />}
                 {!s && <p style={{ opacity: 0.6 }}>Loading…</p>}
-                {s?.overlays?.length > 0 && <StoryTextLayer overlays={s.overlays} />}
+                {s?.overlays?.length > 0 && <div style={{ position: 'absolute', left: 0, right: 0, top: 'calc(env(safe-area-inset-top) + 78px)', bottom: 120, overflow: 'hidden', pointerEvents: 'none' }}><StoryTextLayer overlays={s.overlays} /></div>}
             </div>
             {s && !ready && <div style={{ position: 'absolute', left: '50%', top: '50%', width: 34, height: 34, marginLeft: -17, marginTop: -17, borderRadius: '50%', border: '3px solid rgba(255,255,255,0.2)', borderTopColor: '#fff', animation: 'storySpin .8s linear infinite', pointerEvents: 'none' }} />}
 
             {/* tap zones */}
-            <div onPointerDown={down} onPointerUp={up} onPointerCancel={() => { clearTimeout(holdTimer.current); setPaused(false) }} style={{ position: 'absolute', inset: 0 }} />
+            <div onPointerDown={down} onPointerUp={up} onPointerCancel={release} onContextMenu={e => e.preventDefault()} style={{ position: 'absolute', inset: 0, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }} />
 
             {/* top: bars + header */}
             <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 'max(10px, env(safe-area-inset-top)) 12px 24px', background: 'linear-gradient(rgba(0,0,0,0.55), transparent)', pointerEvents: 'none' }}>
@@ -200,7 +216,7 @@ export default function StoryViewer({ queue, startIndex = 0, onClose, onChanged 
             {/* centre-tap pill → original post */}
             {pill && s?.shared && s.shared.type !== 'gone' && (
                 <div style={{ position: 'absolute', left: 0, right: 0, top: '50%', display: 'flex', justifyContent: 'center', pointerEvents: 'none', zIndex: 6 }}>
-                    <button onClick={() => go(s.shared.url)} style={{ pointerEvents: 'auto', transform: 'translateY(-50%)', animation: 'storyPillPop .28s cubic-bezier(.2,1.4,.4,1)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: 'auto', minWidth: 0, height: 46, padding: '0 22px', borderRadius: 999, border: 'none', background: '#fff', color: '#000', fontFamily: 'inherit', fontWeight: 800, fontSize: 15, lineHeight: '46px', letterSpacing: 0, whiteSpace: 'nowrap', cursor: 'pointer', boxShadow: '0 8px 30px rgba(0,0,0,0.5)' }}>
+                    <button onClick={() => { if (Date.now() - pillAt.current < 500) return; go(s.shared.url) }} style={{ pointerEvents: 'auto', transform: 'translateY(-50%)', animation: 'storyPillPop .28s cubic-bezier(.2,1.4,.4,1)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: 'auto', minWidth: 0, height: 46, padding: '0 22px', borderRadius: 999, border: 'none', background: '#fff', color: '#000', fontFamily: 'inherit', fontWeight: 800, fontSize: 15, lineHeight: '46px', letterSpacing: 0, whiteSpace: 'nowrap', cursor: 'pointer', boxShadow: '0 8px 30px rgba(0,0,0,0.5)' }}>
                         <span style={{ display: 'block', whiteSpace: 'nowrap', lineHeight: 1 }}>{s.shared.type === 'video' ? 'Watch the full video' : 'Open this post'}</span>
                         <RiArrowRightUpLine size={18} style={{ display: 'block', flexShrink: 0 }} />
                     </button>

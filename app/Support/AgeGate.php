@@ -33,6 +33,7 @@ class AgeGate
         if (app()->runningInConsole()) return false;
         $u = Auth::user();
         if ($u && ($u->role ?? null) === 'admin') return false;
+        if (!$u && !config('age.guests_restricted', true)) return false;
         $age = self::age();
         return $age === null || $age < (int) config('age.adult_age', 18);
     }

@@ -7,6 +7,9 @@
  */
 return [
     'adult_age' => 18,
+
+    // Logged-out visitors can't prove their age. true = they don't see mature items (safer). false = they see everything.
+    'guests_restricted' => true,
     'keywords'  => [
         'gun', 'guns', 'firearm', 'firearms', 'pistol', 'rifle', 'shotgun', 'ammo', 'ammunition', 'airsoft', 'taser', 'switchblade',
         'sex', 'sexual', 'sextoy', 'sex toy', 'vibrator', 'dildo', 'lubricant', 'erotic', 'porn', 'xxx', 'adult toy', 'fetish', 'nsfw',
